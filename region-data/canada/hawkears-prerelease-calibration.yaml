@@ -1,0 +1,11 @@
+# Provisional CombinedTestBig fit for the six pre-release checkpoints.
+# Use only with the ensemble and inference settings in the calibration report.
+# The fitted transform takes the logit of the averaged 4 Hz probabilities.
+infer:
+  scaling_coefficient: 1.0
+  scaling_intercept: 0.0
+  max_models: 6
+hawkears:
+  hawkears_platt_slope: 0.878351989791191
+  hawkears_platt_intercept: 1.557045640170048
+  hawkears_platt_epsilon: 1.0e-7

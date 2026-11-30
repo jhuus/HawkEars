@@ -19,7 +19,7 @@ class BoostScoreHeuristics:
         cfg: HawkEarsBaseConfig,
         class_mgr: ClassManager,
         occur_mgr: OccurrenceManager,
-        audio: Audio,
+        audio: Audio | None,
         device: str,
     ):
         # Consider a class confirmed if min_frames > min_score.

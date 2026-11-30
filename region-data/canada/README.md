@@ -1,0 +1,100 @@
+# Canadian model mappings
+
+## BirdCODE
+
+Edit `birdcode-mapping.json` here and copy it to
+`install/canada/data/birdcode-mapping.json` in the repository. HawkEars ships the
+latter with its Canadian resources and copies it to `data/` during initialization.
+Bump `mapping_version` when the mapping changes.
+
+The `classes` keys are stable HawkEars model codes. Each `labels` entry is a
+literal label in the specified BirdCODE checkpoint. `direct` uses one label's
+score. `maximum` uses the highest score across the listed labels. Only entries
+with `enabled: true` provide BirdCODE scores. Legacy proxies are enabled for
+evaluation in HawkEars. The Rooster candidate proxy uses the Red Junglefowl
+label for evaluation on domestic roosters. Unmapped birds and the listed
+non-bird codes have no BirdCODE score.
+
+The mapping was checked against the full 404-class HawkEars list and the
+BirdCODE label file at the revision recorded in the JSON. `CASJ` (California
+Scrub-Jay) and `WECE` (Western Cattle-Egret) are enabled for the Canadian
+pre-release HawkEars ensemble and are expected to remain supported as it evolves.
+The shipped HawkEars 2.3 class catalog predates these entries. Consumers should
+resolve HawkEars codes against the active model's class list before using the
+mapping.
+
+## Model modes
+
+`hawkears analyze` defaults to `--model-mode hawkears`. Use `he`, `bc`, and `bn`
+to select HawkEars, BirdCODE, and BirdNET. Join them with `+` in any order.
+`hawkears`, `birdcode`, and `birdnet` are also accepted, and `combined` means
+`he+bc`. Install the optional BirdCODE dependencies and place the pruned
+checkpoint in `data/ckpt-birdcode` for modes that use BirdCODE.
+
+```
+hawkears analyze recordings -o birdnet-results --model-mode birdnet
+hawkears analyze recordings -o he-bn-results --model-mode he+bn
+hawkears analyze recordings -o all-results --model-mode he+bc+bn
+```
+
+Combined modes give each available family equal weight for each frame and class.
+HawkEars applies the regional heuristics once to the resulting map before class
+and occurrence filtering. The low-band heuristic uses its optional auxiliary
+grouse checkpoint in any mode when enabled and installed. Use `--threads` to set
+the maximum concurrent recording workers. Each worker loads the selected models.
+
+From this checkout, use `--cfg region-data/canada/hawkears-prerelease-calibration.yaml`
+to enable the pre-release HawkEars calibration in modes that include HawkEars.
+
+Use `--rtype frames` to inspect the 4 Hz scores and coverage masks before detection filtering. In HawkEars-only mode this export also precedes the optional ensemble Platt transform, so it can be used to fit that transform.
+
+All modes use BriteKit to decode recordings. Combined modes share decoded PCM
+across families, which then apply their own channel processing and resampling.
+
+### Offline BirdCODE bundles
+
+`scripts/prune_birdcode.py` includes the pinned ConvNeXt architecture settings
+in `convnext-config.json`. To upgrade an existing bundle, copy that file to its
+root alongside `config.json`. The model weights can be reused.
+
+Bundles with this file require a `sound-event-detection` loader that accepts
+`backbone_config_path`. See the [packaging notes](../../packaging/birdcode/README.md)
+for the compatible loader wheel and the optional `hawkears init` install.
+
+## BirdNET Preview 3.1
+
+Place the Preview 3.1 FP32 TorchScript file and its matching label CSV in
+`data/ckpt-birdnet/`. To use a different directory, set
+`hawkears.birdnet_checkpoint` in the YAML configuration.
+
+`birdnet-mapping.json` covers the full 404-class Canadian catalog. Its installed
+copy is `install/canada/data/birdnet-mapping.json`. Keep both copies in sync and
+bump `mapping_version` when the mapping changes.
+
+The mapping records the local FP32 checkpoint and label CSV from the
+[Preview 3.1 release](https://zenodo.org/records/20703646), with a SHA-256 digest
+for each. Each label entry records the BirdNET label ID, zero-based model output
+index, and scientific name. Before using an index, check it against the pinned
+label file and resolve the HawkEars code against the active class catalog.
+
+Exact scientific names and confirmed aliases are enabled. Candidate proxies
+record the available BirdNET label for review and are disabled. Unmapped classes
+have an empty label list. Both disabled states represent missing BirdNET coverage.
+
+The Canadian `birdnet_platt_*` defaults are a provisional global fit from
+CombinedTestBig. The fit uses uncalibrated 4 Hz scores from the Preview 3.1 FP32
+checkpoint with three-second segments and 1.5 seconds of overlap. BriteKit
+averages the scores of windows covering each frame before Platt scaling.
+`scripts/calibrate_birdnet.py` validates the checkpoint and label file against the
+mapping, then writes the fitted parameters and five-fold results grouped by
+recording source. Use `--overlap-seconds` when fitting a different overlap.
+
+To reproduce the original zero-overlap baseline, use these YAML overrides:
+
+```yaml
+hawkears:
+  birdnet_overlap_seconds: 0.0
+  birdnet_platt_slope: 0.5181
+  birdnet_platt_intercept: -0.6354
+  birdnet_platt_epsilon: 1.0e-7
+```

@@ -1,0 +1,100 @@
+diff --git a/src/sound_event_detection/models/audioprotopnet_frame_detector.py b/src/sound_event_detection/models/audioprotopnet_frame_detector.py
+index 255831f..443487a 100644
+--- a/src/sound_event_detection/models/audioprotopnet_frame_detector.py
++++ b/src/sound_event_detection/models/audioprotopnet_frame_detector.py
+@@ -13,6 +13,8 @@ audioprotopnet-server repo.  No dependency on the ``audioprotopnet`` package.
+ 
+ from __future__ import annotations
+ 
++from pathlib import Path
++
+ import torch
+ import torch.nn as nn
+ import torch.nn.functional as F
+@@ -301,6 +303,8 @@ def create_audioprotopnet_frame_detector(
+     num_classes: int,
+     num_prototypes: int,
+     labels: list[str],
++    *,
++    backbone_config_path: Path | str | None = None,
+ ) -> FrameDetector:
+     """Create an uninitialised AudioProtoPNet-based FrameDetector ready for weight loading.
+ 
+@@ -316,6 +320,8 @@ def create_audioprotopnet_frame_detector(
+         Total number of prototype vectors (must be divisible by `num_classes`).
+     labels : list[str]
+         Class labels in output order. Length must equal `num_classes`.
++    backbone_config_path : Path or str, optional
++        Local ConvNeXt JSON. If omitted, resolve the configuration on Hugging Face.
+ 
+     Returns
+     -------
+@@ -336,7 +342,11 @@ def create_audioprotopnet_frame_detector(
+ 
+     device = torch.device("cpu")
+ 
+-    backbone_cfg = ConvNextConfig.from_pretrained("facebook/convnext-base-224-22k", num_channels=1)
++    if backbone_config_path is None:
++        backbone_cfg = ConvNextConfig.from_pretrained("facebook/convnext-base-224-22k", num_channels=1)
++    else:
++        backbone_cfg = ConvNextConfig.from_json_file(str(backbone_config_path))
++        backbone_cfg.num_channels = 1
+     backbone = ConvNextModel(backbone_cfg)
+     backbone_output_dim = backbone_cfg.hidden_sizes[-1]
+ 
+diff --git a/src/sound_event_detection/models/frame_detector.py b/src/sound_event_detection/models/frame_detector.py
+index 5982014..5e86c89 100644
+--- a/src/sound_event_detection/models/frame_detector.py
++++ b/src/sound_event_detection/models/frame_detector.py
+@@ -188,7 +188,13 @@ class FrameDetector(nn.Module, HfHubMixin):
+             f.write("\n".join(self.labels) + "\n")
+ 
+     @classmethod
+-    def from_checkpoint_dir(cls, checkpoint_dir: Path | str, config: DetectorConfig | Path | str) -> Self:
++    def from_checkpoint_dir(
++        cls,
++        checkpoint_dir: Path | str,
++        config: DetectorConfig | Path | str,
++        *,
++        backbone_config_path: Path | str | None = None,
++    ) -> Self:
+         """Load a trained FrameDetector from a local or cloud results folder.
+ 
+         The results folder must contain a ``config.yaml`` (training config),
+@@ -204,6 +210,8 @@ class FrameDetector(nn.Module, HfHubMixin):
+             Either a `DetectorConfig` (or subclass) whose ``model_dump()``
+             yields the training config dict, or a path to a ``config.yaml``
+             file.
++        backbone_config_path : Path or str, optional
++            Local ConvNeXt JSON configuration for AudioProtoPNet checkpoints.
+ 
+         Returns
+         -------
+@@ -234,7 +242,9 @@ class FrameDetector(nn.Module, HfHubMixin):
+             raise FileNotFoundError(f"labels.txt not found in {checkpoint_dir}")
+         labels = load_labels(str(labels_path))
+ 
+-        model = create_detector_from_config(cfg, labels=labels)
++        model = create_detector_from_config(
++            cfg, labels=labels, backbone_config_path=backbone_config_path
++        )
+         model.pooling_temperature = float(cfg.get("pooling_temperature", 1.0))
+         state_dict = torch.load(str(checkpoint_path), map_location="cpu")
+         if "model_state_dict" in state_dict:
+@@ -627,6 +637,8 @@ def create_dual_stream_detector(
+ def create_detector_from_config(
+     config: dict,
+     labels: list[str] | None,
++    *,
++    backbone_config_path: Path | str | None = None,
+ ) -> FrameDetector:
+     """Create detector based on ``config['encoder']['type']``.
+ 
+@@ -693,6 +705,7 @@ def create_detector_from_config(
+             num_classes=len(labels),
+             num_prototypes=encoder_config["num_prototypes"],
+             labels=labels,
++            backbone_config_path=backbone_config_path,
+         )
+     else:
+         raise ValueError(f"Unknown encoder type: {encoder_type}")

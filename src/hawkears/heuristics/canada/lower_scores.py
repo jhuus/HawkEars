@@ -21,7 +21,7 @@ class LowerScoreHeuristics:
         cfg: HawkEarsBaseConfig,
         class_mgr: ClassManager,
         occur_mgr: OccurrenceManager,
-        audio: Audio,
+        audio: Audio | None,
         device: str,
     ):
         self.cfg = cfg

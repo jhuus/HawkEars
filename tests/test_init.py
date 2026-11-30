@@ -1,4 +1,5 @@
 from pathlib import Path
+from hashlib import sha256
 import io
 import json
 import ssl
@@ -7,10 +8,91 @@ from types import SimpleNamespace
 import zipfile
 
 from britekit import OccurrencePickleProvider
+from click.testing import CliRunner
 import pytest
 
 from hawkears.commands import _init
 from hawkears.core import initializer
+from hawkears.core.package_regions import BIRDCODE_BUNDLE_FILES
+
+
+@pytest.mark.parametrize("model", ["birdcode", "birdnet"])
+def test_init_installs_canadian_model_mapping(tmp_path, model):
+    initializer.initialize(tmp_path, downloader=lambda *_: None)
+
+    filename = f"{model}-mapping.json"
+    source = (
+        Path(__file__).resolve().parents[1] / "region-data" / "canada" / filename
+    )
+    installed = tmp_path / "data" / filename
+    assert installed.read_bytes() == source.read_bytes()
+
+
+def test_init_installs_local_birdcode_and_preserves_hawkears_manifest(tmp_path):
+    root = tmp_path / "app"
+    initializer.initialize(root, downloader=lambda *_: None)
+    prior = json.loads((root / "data" / "models.json").read_text())["bundles"]
+    archive = tmp_path / "birdcode-canada-test.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for name in BIRDCODE_BUNDLE_FILES:
+            zipped.writestr(name, name)
+    digest = sha256(archive.read_bytes()).hexdigest()
+    archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n")
+
+    result = CliRunner().invoke(
+        _init._init_cmd,
+        [
+            "--dest",
+            str(root),
+            "--models",
+            "birdcode",
+            "--birdcode-archive",
+            str(archive),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    checkpoint = root / "data" / "ckpt-birdcode"
+    for name in BIRDCODE_BUNDLE_FILES:
+        assert (checkpoint / name).read_text() == name
+    installed = json.loads((root / "data" / "models.json").read_text())["bundles"]
+    assert installed["birdcode"]["sha256"] == digest
+    assert installed["main"] == prior["main"]
+    assert installed["low_band"] == prior["low_band"]
+    assert (root / "data" / "licenses" / "BirdCODE-MIT.txt").is_file()
+
+    initializer.initialize(root, downloader=lambda *_: None)
+    assert (
+        json.loads((root / "data" / "models.json").read_text())["bundles"] == installed
+    )
+
+
+def test_incomplete_birdcode_archive_preserves_existing_bundle(tmp_path):
+    archive = tmp_path / "incomplete.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("config.json", "{}")
+    root = tmp_path / "app"
+    existing = root / "data" / "ckpt-birdcode" / "config.json"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("existing data")
+
+    result = CliRunner().invoke(
+        _init._init_cmd,
+        [
+            "--dest",
+            str(root),
+            "--models",
+            "birdcode",
+            "--birdcode-archive",
+            str(archive),
+            "--birdcode-sha256",
+            sha256(archive.read_bytes()).hexdigest(),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "Model archive is missing" in result.output
+    assert existing.read_text() == "existing data"
 
 
 @pytest.fixture
@@ -108,9 +190,7 @@ def test_windows_certificate_failure_preserves_existing_models(
 
     monkeypatch.setattr(initializer.urllib.request, "urlopen", fail_verification)
     with pytest.raises(initializer.urllib.error.URLError):
-        initializer.download_and_extract(
-            "https://example.com/models.zip", destination
-        )
+        initializer.download_and_extract("https://example.com/models.zip", destination)
     assert len(calls) == 1
     assert (destination / "old.ckpt").read_bytes() == b"old model"
     assert list(tmp_path.iterdir()) == [destination]

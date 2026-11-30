@@ -1,0 +1,142 @@
+import numpy as np
+import pytest
+from types import SimpleNamespace
+
+from britekit.core.exceptions import InferenceError
+from hawkears.core.config_loader import get_config
+from hawkears.core.model_modes import (
+    combine_scores,
+    parse_model_mode,
+    regional_class_rows,
+)
+from hawkears.heuristics.canada.soundalike import SoundAlikeHeuristics
+
+
+def test_combination_uses_only_available_model_scores():
+    hawk = np.array([[0.8, 0.6], [0.4, 0.9], [0.3, 0.5], [0.2, 0.1]])
+    bird = np.array([[0.2, 0.9], [0.7, 0.6], [0.9, 0.7], [0.9, 0.4]])
+    scores, coverage = combine_scores(
+        [
+            (hawk, np.array([True, True, False, False]), np.array([True, True])),
+            (bird, np.array([True, False, True, False]), np.array([True, False])),
+        ]
+    )
+    np.testing.assert_allclose(scores, [[0.5, 0.6], [0.4, 0.9], [0.9, 0], [0, 0]])
+    np.testing.assert_array_equal(
+        coverage, [[True, True], [True, True], [True, False], [False, False]]
+    )
+
+
+def test_three_families_receive_equal_weight_when_available():
+    maps = [
+        (
+            np.array([[0.9, 0.6], [0.9, 0.6]]),
+            np.array([True, False]),
+            np.array([True, True]),
+        ),
+        (
+            np.array([[0.3, 0.9], [0.3, 0.9]]),
+            np.array([True, True]),
+            np.array([True, False]),
+        ),
+        (
+            np.array([[0.0, 0.2], [0.0, 0.2]]),
+            np.array([True, True]),
+            np.array([True, True]),
+        ),
+    ]
+    scores, coverage = combine_scores(maps)
+    np.testing.assert_allclose(scores, [[0.4, 0.4], [0.15, 0.2]])
+    np.testing.assert_array_equal(coverage, True)
+    cropped, cropped_coverage = combine_scores(maps, first_frame=1)
+    np.testing.assert_allclose(cropped, [[0, 0], [0.15, 0.2]])
+    np.testing.assert_array_equal(cropped_coverage, [[False, False], [True, True]])
+    with pytest.raises(InferenceError, match="share a grid"):
+        combine_scores([*maps, (maps[0][0][:1], *maps[0][1:])])
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("combined", ("hawkears", "birdcode")),
+        ("he+bc", ("hawkears", "birdcode")),
+        ("hawkears", ("hawkears",)),
+        ("birdcode", ("birdcode",)),
+        ("bn", ("birdnet",)),
+        ("birdnet+he", ("hawkears", "birdnet")),
+        ("he+bc+bn", ("hawkears", "birdcode", "birdnet")),
+        ("bc+he+bn", ("hawkears", "birdcode", "birdnet")),
+    ],
+)
+def test_parse_model_mode(mode, expected):
+    assert parse_model_mode(mode) == expected
+
+
+@pytest.mark.parametrize("mode", ["he+hawkears", "he+", "", "combined+bn", "cat"])
+def test_invalid_model_mode(mode):
+    with pytest.raises(ValueError, match="Invalid model mode"):
+        parse_model_mode(mode)
+
+
+def test_external_models_use_regional_catalog_without_checkpoints(tmp_path):
+    yaml_dir = tmp_path / "yaml"
+    yaml_dir.mkdir()
+    (yaml_dir / "default.yaml").write_text(
+        "infer:\n  birdcode_platt_slope: 1.25\n  birdnet_platt_slope: 1.5\n"
+        "hawkears:\n  birdnet_platt_intercept: -0.25\n",
+        encoding="utf-8",
+    )
+    cfg = get_config(data_root=tmp_path)
+    assert cfg.hawkears.birdcode_platt_slope == 1.25
+    assert cfg.hawkears.birdnet_platt_slope == 1.5
+    assert cfg.hawkears.birdnet_platt_intercept == -0.25
+    codes = {row[1] for row in regional_class_rows(cfg)}
+    assert {"CASJ", "WECE", "Rooster"} <= codes
+
+
+def test_birdnet_overlap_under_infer_in_defaults_and_overrides(tmp_path):
+    yaml_dir = tmp_path / "yaml"
+    yaml_dir.mkdir()
+    (yaml_dir / "default.yaml").write_text(
+        "infer:\n  birdnet_overlap_seconds: 0.0\n", encoding="utf-8"
+    )
+    assert get_config(data_root=tmp_path).hawkears.birdnet_overlap_seconds == 0.0
+
+    override = tmp_path / "override.yaml"
+    override.write_text("infer:\n  birdnet_overlap_seconds: 0.75\n", encoding="utf-8")
+    assert (
+        get_config(str(override), data_root=tmp_path).hawkears.birdnet_overlap_seconds
+        == 0.75
+    )
+
+    override.write_text(
+        "infer:\n  birdnet_overlap_seconds: 0.75\n"
+        "hawkears:\n  birdnet_overlap_seconds: 1.5\n",
+        encoding="utf-8",
+    )
+    assert (
+        get_config(str(override), data_root=tmp_path).hawkears.birdnet_overlap_seconds
+        == 1.5
+    )
+
+
+def test_soundalike_reassignment_requires_coverage_for_both_species():
+    species = {
+        "ATPU": SimpleNamespace(name="Atlantic Puffin", index=0, include=True),
+        "TUPU": SimpleNamespace(name="Tufted Puffin", index=1, include=True),
+    }
+    rule = SoundAlikeHeuristics.__new__(SoundAlikeHeuristics)
+    rule.with_location = {"ATPU": [SimpleNamespace(soundalike="TUPU", enabled=True)]}
+    rule.class_mgr = SimpleNamespace(class_info_by_code=species.get)
+    rule.occur_mgr = SimpleNamespace(
+        get_value=lambda _, name: 0.5 if name == "Tufted Puffin" else 0.0
+    )
+    rule.max_rare = 0.001
+    rule.min_common = 0.01
+    scores = np.array([[0.8, 0], [0.7, 0.2]])
+
+    rule._process_location_dependent(
+        scores, "example.wav", np.array([[True, False], [True, True]])
+    )
+
+    np.testing.assert_array_equal(scores, [[0.8, 0], [0, 0.7]])

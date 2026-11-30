@@ -24,7 +24,7 @@ class SoundAlikeHeuristics:
         cfg: HawkEarsBaseConfig,
         class_mgr: ClassManager,
         occur_mgr: OccurrenceManager,
-        audio: Audio,
+        audio: Audio | None,
         device: str,
     ):
         self.cfg = cfg
@@ -161,10 +161,12 @@ class SoundAlikeHeuristics:
         recording_path: str,
         frame_map: Optional[np.ndarray],
         start_seconds: float,
+        *,
+        coverage: np.ndarray | None = None,
     ):
         if frame_map is not None:
             self._process_location_independent(frame_map)
-            self._process_location_dependent(frame_map, recording_path)
+            self._process_location_dependent(frame_map, recording_path, coverage)
 
     def _check_definition(self, code, defn):
         info = self.class_mgr.class_info_by_code(code)
@@ -269,7 +271,7 @@ class SoundAlikeHeuristics:
                     if covered.sum() > 0:
                         frame_map[covered, class_idx] = 0.0
 
-    def _process_location_dependent(self, frame_map, recording_path):
+    def _process_location_dependent(self, frame_map, recording_path, coverage=None):
         """
         Handle cases where one species is frequently mistaken for another, using location/date processing.
         This handles cases where a relatively common species is sometimes misidentified as a rare one.
@@ -300,6 +302,13 @@ class SoundAlikeHeuristics:
             candidates = []
             for defn in enabled_defns:
                 other_info = self.class_mgr.class_info_by_code(defn.soundalike)
+                if (
+                    coverage is not None
+                    and not (
+                        coverage[:, info.index] & coverage[:, other_info.index]
+                    ).any()
+                ):
+                    continue
                 other_value = self.occur_mgr.get_value(recording_path, other_info.name)
                 if other_value > self.min_common:
                     candidates.append((other_info, other_value))
@@ -327,7 +336,12 @@ class SoundAlikeHeuristics:
             # the original species scores.
             from_idx = info.index
             to_idx = best_info.index
-            frame_map[:, to_idx] = np.maximum(
-                frame_map[:, to_idx], frame_map[:, from_idx]
+            rows = (
+                slice(None)
+                if coverage is None
+                else coverage[:, from_idx] & coverage[:, to_idx]
             )
-            frame_map[:, from_idx] = 0
+            frame_map[rows, to_idx] = np.maximum(
+                frame_map[rows, to_idx], frame_map[rows, from_idx]
+            )
+            frame_map[rows, from_idx] = 0

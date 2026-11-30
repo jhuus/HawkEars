@@ -27,6 +27,20 @@ from hawkears.core.analysis_result import (
 )
 
 
+_BIRDCODE_STARTUP_LOGGERS = {"gcsfs", "avex.io", "avex.models.utils.registry"}
+
+
+def _validate_model_mode(ctx, param, value):
+    if value is not None:
+        from hawkears.core.model_modes import parse_model_mode
+
+        try:
+            parse_model_mode(value)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return value
+
+
 def _validate_label_length_limits(cfg) -> None:
     maximum = cfg.hawkears.max_label_length
     minimum = cfg.hawkears.min_label_length
@@ -77,6 +91,7 @@ def analyze(
     *,
     max_label_length: Optional[float] = None,
     min_label_length: Optional[float] = None,
+    model_mode: Optional[str] = None,
     return_results: bool = False,
     progress_callback: Optional[Callable[[AnalysisProgress], None]] = None,
     recording_callback: Optional[Callable[[AnalysisRecordingResult], None]] = None,
@@ -99,7 +114,7 @@ def analyze(
     - cfg_path (str, optional): Path to YAML configuration file defining model and inference settings.
     - input_path (str): Path to input audio file or directory containing audio files.
     - output_path (str): Path to output directory where results will be saved.
-    - rtype (str, optional): Output format type. Use "audacity", "csv", or "raven", or combine
+    - rtype (str, optional): Output format type. Use "audacity", "csv", "raven", or "frames", or combine
       with "+" (e.g., "audacity+csv"). Only first three characters needed. Default="audacity".
     - date (str, optional): Date as yyyymmdd, mmdd, or 'file'. Specifying 'file' extracts the date from the file name.
     - region (str, optional): eBird region code, e.g. 'CA-AB' for Alberta. Use as an alternative to latitude/longitude.
@@ -145,10 +160,12 @@ def analyze(
     - data_root: Explicit HawkEars data directory. If omitted, legacy
       current-directory discovery is retained.
     - skip_unreadable: Log and skip recordings that fail to decode.
+    - model_mode: Select HawkEars, BirdCODE, BirdNET, or a combination of model families.
     """
 
     # defer slow imports to improve --help performance
     from hawkears.core.analyzer import Analyzer
+    from hawkears.core.model_modes import parse_model_mode
 
     try:
         # API calls must not leak overrides into later runs through the cached config.
@@ -156,6 +173,10 @@ def analyze(
         # data root, configuration and models are resolved from the shell's cwd.
         effective_data_root = Path.cwd() if data_root is None else data_root
         cfg = deepcopy(get_config(cfg_path, data_root=effective_data_root))
+        if model_mode is not None:
+            cfg.hawkears.model_mode = model_mode
+        families = parse_model_mode(cfg.hawkears.model_mode)
+        uses_hawkears = "hawkears" in families
 
         import importlib.util
 
@@ -167,7 +188,7 @@ def analyze(
                 )
 
         # Check in case they forgot to run "hawkears init" after install
-        if not os.path.exists(cfg.misc.ckpt_folder):
+        if uses_hawkears and not os.path.exists(cfg.misc.ckpt_folder):
             message = (
                 "Model checkpoint files not found. Run 'hawkears init' to "
                 "initialize environment."
@@ -181,10 +202,17 @@ def analyze(
         rtypes = rtype.split("+") if rtype else []
         for val in rtypes:
             if not (
-                val.startswith("aud") or val.startswith("csv") or val.startswith("rav")
+                val.startswith("aud")
+                or val.startswith("csv")
+                or val.startswith("rav")
+                or val == "frames"
             ):
                 logging.error(f"Error. invalid rtype value: {val}")
                 return None
+        if top and ("frames" in rtypes or families != ("hawkears",)):
+            raise ValueError(
+                "--top requires HawkEars-only mode and a label output format."
+            )
 
         valid_labels = {"codes", "names", "alt_codes", "alt_names"}
         label_map = {
@@ -258,7 +286,9 @@ def analyze(
             cfg.hawkears.low_band_classifier = low_band
 
         # Run inference
-        if device == "cpu" and importlib.util.find_spec("openvino") is not None:
+        if not uses_hawkears:
+            available_models = 0
+        elif device == "cpu" and importlib.util.find_spec("openvino") is not None:
             available_models = len(
                 glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.onnx"))
             )
@@ -267,10 +297,20 @@ def analyze(
                 glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.ckpt"))
             )
 
-        if cfg.infer.max_models is None:
+        if uses_hawkears and cfg.infer.max_models is None:
             cfg.infer.max_models = available_models
 
-        if not quiet:
+        if not quiet and families != ("hawkears",):
+            names = {
+                "hawkears": f"HawkEars ({cfg.infer.max_models} models)",
+                "birdcode": "BirdCODE",
+                "birdnet": "BirdNET",
+            }
+            models = " + ".join(names[family] for family in families)
+            logging.info(
+                f"Using {device.upper()} with {models}, up to {cfg.infer.num_threads} workers."
+            )
+        elif not quiet:
             logging.info(
                 f"Using {device.upper()} with {cfg.infer.max_models}-model ensemble and {cfg.infer.num_threads} threads."
             )
@@ -369,9 +409,10 @@ def analyze(
     "--rtype",
     type=str,
     default="audacity",
-    help='Output format type. Options are "audacity", "csv", or "raven". Default="audacity". '
+    help='Output format type. Options are "audacity", "csv", "raven", or "frames". Default="audacity". '
     'To get multiple output formats, specify "audacity+csv" for example. Only the first three characters '
-    'are needed, so you could specify "aud+csv+rav" to get all three output formats.',
+    'are needed for label formats. Use "frames" to export unthresholded ensemble scores as NPZ before '
+    "heuristics and filtering.",
 )
 @click.option(
     "--date",
@@ -428,8 +469,8 @@ def analyze(
 @click.option(
     "--threads",
     "num_threads",
-    type=int,
-    help="Number of threads (optional, default = 3)",
+    type=click.IntRange(min=1),
+    help="Maximum concurrent recording workers in any model mode (default = 3).",
 )
 @click.option(
     "--seg",
@@ -452,6 +493,17 @@ def analyze(
     "max_models",
     type=click.IntRange(1, 6),
     help="Optional model count. If specified, use only this many models (i.e. checkpoints, or neural networks).",
+)
+@click.option(
+    "--model-mode",
+    callback=_validate_model_mode,
+    help=(
+        "Use hawkears or he (default), birdcode or bc, and birdnet or bn. "
+        "Join names or abbreviations with + in any order. The combined alias means he+bc. "
+        "BirdCODE is by Earth Species "
+        "Project (https://doi.org/10.64898/2026.07.31.742086). "
+        "BirdNET Preview 3.1 citation: https://doi.org/10.5281/zenodo.20703646."
+    ),
 )
 @click.option(
     "--label",
@@ -507,6 +559,7 @@ def _analyze_cmd(
     max_label_length: Optional[float],
     min_label_length: Optional[float],
     max_models: Optional[int],
+    model_mode: Optional[str],
     label_field: Optional[str],
     recurse: bool,
     top: bool,
@@ -525,6 +578,13 @@ def _analyze_cmd(
         logging.getLogger("torio._extension.utils").setLevel(logging.WARNING)
     else:
         util.set_logging(level=logging.INFO, timestamp=False)
+        for handler in logging.getLogger().handlers:
+            handler.addFilter(
+                lambda record: (
+                    record.levelno != logging.INFO
+                    or record.name not in _BIRDCODE_STARTUP_LOGGERS
+                )
+            )
 
     if start_seconds_str:
         start_seconds = util.get_seconds_from_time_string(start_seconds_str)
@@ -570,6 +630,7 @@ def _analyze_cmd(
             quiet,
             max_label_length=max_label_length,
             min_label_length=min_label_length,
+            model_mode=model_mode,
             cancellation_callback=cancel_requested.is_set,
             skip_unreadable=os.path.isdir(input_path) and not top,
         )

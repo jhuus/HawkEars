@@ -10,3 +10,9 @@ class HeuristicsManager(ABC):
     def process_recording(self, recording_path, frame_map, start_seconds):
         """Called once per recording. May mutate frame_map in place."""
         ...
+
+    def process_recording_with_coverage(
+        self, recording_path, frame_map, start_seconds, coverage
+    ):
+        """Process a map with a boolean availability mask for its cells."""
+        self.process_recording(recording_path, frame_map, start_seconds)

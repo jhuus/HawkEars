@@ -26,7 +26,7 @@ class LowBandHeuristics:
         cfg: HawkEarsBaseConfig,
         class_mgr: ClassManager,
         occur_mgr: OccurrenceManager,
-        audio: Audio,
+        audio: Audio | None,
         device: str,
     ):
         self.enabled = True
@@ -35,6 +35,15 @@ class LowBandHeuristics:
             return
 
         if not self.cfg.hawkears.low_band_classifier:
+            self.enabled = False
+            return
+
+        folder = Path(self.cfg.misc.ckpt_folder)
+        if not any(folder.glob("*.ckpt")):
+            logging.warning(
+                "Low-band checkpoints not found in %s; skipping low-band heuristic.",
+                folder,
+            )
             self.enabled = False
             return
 
@@ -63,14 +72,17 @@ class LowBandHeuristics:
 
         self.predictor = Predictor(self.cfg.misc.ckpt_folder, device, self.cfg)
 
-        # This causes it to resample instead of having to reload the recording
-        self.predictor.audio = audio
+        self.shared_audio = audio is not None
+        if audio is not None:
+            self.predictor.audio = audio
 
     def __call__(
         self,
         recording_path: str,
         frame_map: Optional[np.ndarray],
         start_seconds: float,
+        *,
+        coverage: np.ndarray | None = None,
     ):
         """
         Use the low-band model to get a frame map for the given recording.
@@ -82,9 +94,10 @@ class LowBandHeuristics:
 
         # Calling set_config triggers a resample and ensures it uses the
         # correct spectrogram parameters
-        self.predictor.audio.set_config(self.cfg)
+        if self.shared_audio:
+            self.predictor.audio.set_config(self.cfg)
         _, low_band_frame_map, _ = self.predictor.get_recording_scores(
-            recording_path, start_seconds, use_loaded_audio=True
+            recording_path, start_seconds, use_loaded_audio=self.shared_audio
         )
         if low_band_frame_map is None:
             logging.warning(
@@ -101,8 +114,12 @@ class LowBandHeuristics:
                 to_idx < frame_map.shape[1] and from_idx < low_band_frame_map.shape[1]
             )
             low_band_scores = low_band_frame_map[:num_frames, from_idx]
-            frame_map[:num_frames, to_idx] = np.maximum(
-                frame_map[:num_frames, to_idx], low_band_scores
+            target_scores = frame_map[:num_frames, to_idx]
+            np.maximum(
+                target_scores,
+                low_band_scores,
+                out=target_scores,
+                where=True if coverage is None else coverage[:num_frames, to_idx],
             )
 
     def _init_config(self, cfg: HawkEarsBaseConfig):

@@ -13,9 +13,18 @@ infer:
   audio_power: 0.7
   segment_len: null
   label_field: "codes"
-  scaling_coefficient: 1.0
-  scaling_intercept: 1.2
+  scaling_coefficient: 0.8784
+  scaling_intercept: 1.5570
 hawkears:
   heuristics_manager: "hawkears.heuristics.canada.main.CanadaHeuristicsManager"
   taxonomy_file: "data/taxonomy.csv"
   save_rarities: true
+  # Global BirdCODE calibration
+  birdcode_platt_slope: 1.4415
+  birdcode_platt_intercept: 1.8672
+  birdcode_platt_epsilon: 1.0e-7
+  # Global BirdNET calibration
+  birdnet_overlap_seconds: 1.5
+  birdnet_platt_slope: 0.6367
+  birdnet_platt_intercept: -0.5770
+  birdnet_platt_epsilon: 1.0e-7

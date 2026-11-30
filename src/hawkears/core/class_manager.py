@@ -3,7 +3,7 @@
 import glob
 import logging
 import os
-from typing import Collection, Optional
+from typing import Collection, Optional, Sequence
 
 from britekit import util as bk_util
 from britekit import load_from_checkpoint
@@ -20,6 +20,7 @@ class ClassManager:
         include_names: Optional[Collection[str]] = None,
         *,
         apply_taxonomy: bool = True,
+        class_rows: Sequence[tuple[str, str, str, str]] | None = None,
     ):
         """
         Process class names from the trained models and from the include and exclude lists,
@@ -55,11 +56,22 @@ class ClassManager:
         except Exception as e:
             raise Exception(f"Error processing {cfg.hawkears.exclude_list}: {e}")
 
-        ckpt_paths = glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.ckpt"))
-        if len(ckpt_paths) == 0:
-            raise Exception(f"Error. No checkpoints found in {cfg.misc.ckpt_folder}")
-
-        model = load_from_checkpoint(ckpt_paths[0])
+        if class_rows is None:
+            ckpt_paths = sorted(glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.ckpt")))
+            if not ckpt_paths:
+                raise Exception(
+                    f"Error. No checkpoints found in {cfg.misc.ckpt_folder}"
+                )
+            model = load_from_checkpoint(ckpt_paths[0])
+            class_rows = list(
+                zip(
+                    model.train_class_names,
+                    model.train_class_codes,
+                    model.train_class_alt_names,
+                    model.train_class_alt_codes,
+                    strict=True,
+                )
+            )
         overrides = load_taxonomy(cfg.hawkears.taxonomy_file) if apply_taxonomy else {}
         unmatched_codes = set(overrides)
 
@@ -73,8 +85,9 @@ class ClassManager:
         self.index_dict: dict[int, ClassInfo] = {}  # index -> ClassInfo
         self._all_classes: list[ClassInfo] = []
         self._included_classes: list[ClassInfo] = []
-        for i, model_name in enumerate(model.train_class_names):
-            model_code = model.train_class_codes[i]
+        for i, (model_name, model_code, model_alt_name, model_alt_code) in enumerate(
+            class_rows
+        ):
             override = overrides.get(model_code)
             unmatched_codes.discard(model_code)
             name = (
@@ -83,8 +96,6 @@ class ClassManager:
             code = (
                 override.code if override and override.code is not None else model_code
             )
-            model_alt_name = model.train_class_alt_names[i]
-            model_alt_code = model.train_class_alt_codes[i]
             alt_name = (
                 override.alt_name
                 if override and override.alt_name is not None

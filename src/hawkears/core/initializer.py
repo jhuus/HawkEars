@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from importlib.resources.abc import Traversable
 import json
 import logging
 from pathlib import Path
+import re
 import shutil
 import ssl
 import sys
@@ -18,6 +19,7 @@ import zipfile
 
 from hawkears.core.app_paths import resolve_application_paths
 from hawkears.core.package_regions import (
+    BIRDCODE_BUNDLE_FILES,
     ModelBundle,
     PackageRegion,
     default_package_region,
@@ -126,10 +128,15 @@ def initialize(
     downloader: DownloadFunction | None = None,
     progress_callback: ProgressCallback | None = None,
     cancellation_callback: CancellationCallback | None = None,
+    models: str = "hawkears",
+    birdcode_archive: Path | None = None,
+    birdcode_sha256: str | None = None,
 ) -> None:
     """Install resources and any missing or outdated model bundles."""
-    destination.mkdir(parents=True, exist_ok=True)
     package_region = default_package_region()
+    bundles = _select_bundles(package_region, models, birdcode_archive, birdcode_sha256)
+    package_region = replace(package_region, bundles=bundles)
+    destination.mkdir(parents=True, exist_ok=True)
     resources = package_resources(package_region)
     bundle_paths = _bundle_paths(destination, package_region, checkpoint_directories)
     previous_manifest = _read_model_manifest(destination)
@@ -151,7 +158,7 @@ def initialize(
 
     for bundle in package_region.bundles:
         model_directory = bundle_paths[bundle.name]
-        if not force and _has_models(model_directory):
+        if not force and _has_bundle_files(model_directory, bundle):
             if previous_manifest is None or _manifest_bundle_is_current(
                 previous_manifest, bundle, model_directory, destination
             ):
@@ -166,10 +173,11 @@ def initialize(
                 expected_sha256=bundle.sha256,
                 progress_callback=progress_callback,
                 cancellation_callback=cancellation_callback,
+                required_files=bundle.required_files,
             )
         else:
             downloader(bundle.url, model_directory)
-    _write_model_manifest(destination, package_region, bundle_paths)
+    _write_model_manifest(destination, package_region, bundle_paths, previous_manifest)
     _report(progress_callback, "complete", str(destination))
 
 
@@ -180,6 +188,7 @@ def download_and_extract(
     expected_sha256: str | None = None,
     progress_callback: ProgressCallback | None = None,
     cancellation_callback: CancellationCallback | None = None,
+    required_files: tuple[str, ...] = (),
 ) -> None:
     """Download a model archive and atomically replace its destination."""
     extract_directory.parent.mkdir(parents=True, exist_ok=True)
@@ -206,8 +215,7 @@ def download_and_extract(
             actual_sha256 = _sha256(archive_path, cancellation_callback)
             if actual_sha256 != expected_sha256.casefold():
                 raise ValueError(
-                    "The downloaded model archive failed its SHA-256 "
-                    "integrity check."
+                    "The downloaded model archive failed its SHA-256 integrity check."
                 )
         with zipfile.ZipFile(archive_path, "r") as archive:
             required_space = sum(
@@ -225,6 +233,13 @@ def download_and_extract(
                 staging_directory,
                 cancellation_callback=cancellation_callback,
             )
+            missing = [
+                name
+                for name in required_files
+                if not (staging_directory / name).is_file()
+            ]
+            if missing:
+                raise ValueError(f"Model archive is missing: {', '.join(missing)}")
 
         previous_directory = extract_directory.with_name(
             f".{extract_directory.name}-previous"
@@ -310,7 +325,10 @@ def _extract_archive_members(
             output_path.mkdir(parents=True, exist_ok=True)
         else:
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_bytes(archive.read(member))
+            with archive.open(member) as source, output_path.open("wb") as target:
+                while block := source.read(1024 * 1024):
+                    _check_cancelled(cancellation_callback)
+                    target.write(block)
 
 
 def _report(callback: ProgressCallback | None, stage: str, detail: str) -> None:
@@ -344,20 +362,32 @@ def _write_model_manifest(
     destination: Path,
     package_region: PackageRegion,
     bundle_paths: Mapping[str, Path],
+    previous_manifest: dict | None = None,
 ) -> None:
     manifest_path = destination / "data" / "models.json"
     temporary_path = manifest_path.with_suffix(".json.tmp")
+    previous_bundles = {}
+    if (
+        previous_manifest
+        and previous_manifest.get("package_region", "canada") == package_region.name
+    ):
+        previous = previous_manifest.get("bundles")
+        if isinstance(previous, dict):
+            previous_bundles = previous
     manifest = {
         "format_version": 2,
         "package_region": package_region.name,
         "bundles": {
-            bundle.name: {
-                "version": bundle.version,
-                "path": _stored_path(bundle_paths[bundle.name], destination),
-                "url": bundle.url,
-                "sha256": bundle.sha256,
-            }
-            for bundle in package_region.bundles
+            **previous_bundles,
+            **{
+                bundle.name: {
+                    "version": bundle.version,
+                    "path": _stored_path(bundle_paths[bundle.name], destination),
+                    "url": bundle.url,
+                    "sha256": bundle.sha256,
+                }
+                for bundle in package_region.bundles
+            },
         },
     }
     temporary_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -409,6 +439,63 @@ def _has_models(directory: Path) -> bool:
     )
 
 
+def _has_bundle_files(directory: Path, bundle: ModelBundle) -> bool:
+    if bundle.required_files:
+        return all((directory / name).is_file() for name in bundle.required_files)
+    return _has_models(directory)
+
+
+def _select_bundles(
+    region: PackageRegion,
+    models: str,
+    archive: Path | None,
+    digest: str | None,
+) -> tuple[ModelBundle, ...]:
+    if models not in {"hawkears", "birdcode", "both"}:
+        raise ValueError(f"Invalid model selection: {models}")
+    if models == "hawkears":
+        if archive is not None or digest is not None:
+            raise ValueError(
+                "BirdCODE archive options require --models birdcode or both."
+            )
+        return region.bundles
+
+    if archive is None:
+        if digest is not None:
+            raise ValueError("--birdcode-sha256 requires --birdcode-archive.")
+        if region.birdcode_bundle is None:
+            raise ValueError(
+                "Use --birdcode-archive to install from a local BirdCODE release archive."
+            )
+        birdcode = replace(region.birdcode_bundle, required_files=BIRDCODE_BUNDLE_FILES)
+    else:
+        archive = archive.resolve()
+        if not archive.is_file():
+            raise ValueError(f"BirdCODE archive not found: {archive}")
+        if digest is None:
+            sidecar = archive.with_name(archive.name + ".sha256")
+            if not sidecar.is_file():
+                raise ValueError(
+                    "Provide a BirdCODE .sha256 sidecar or --birdcode-sha256."
+                )
+            digest = next(iter(sidecar.read_text(encoding="utf-8").split()), "")
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise ValueError(
+                "BirdCODE archive SHA-256 must have 64 hexadecimal digits."
+            )
+        birdcode = ModelBundle(
+            name="birdcode",
+            default_directory=Path("data/ckpt-birdcode"),
+            config_section="hawkears",
+            config_key="birdcode_checkpoint",
+            version=archive.stem,
+            url=archive.as_uri(),
+            sha256=digest.lower(),
+            required_files=BIRDCODE_BUNDLE_FILES,
+        )
+    return (*region.bundles, birdcode) if models == "both" else (birdcode,)
+
+
 def _read_model_manifest(data_root: Path) -> dict | None:
     path = data_root / "data" / "models.json"
     try:
@@ -431,6 +518,8 @@ def _manifest_bundle_is_current(
         return False
     installed = bundles.get(bundle.name)
     if not isinstance(installed, dict) or installed.get("version") != bundle.version:
+        return False
+    if bundle.required_files and installed.get("sha256") != bundle.sha256:
         return False
     stored_path = installed.get("path")
     if stored_path is None:  # Version 1 used the default directories.

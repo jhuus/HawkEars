@@ -42,6 +42,31 @@ class HawkEarsConfig:
 
     save_rarities: bool = False  # save labels for low-occurrence classes?
     heuristics_manager: Optional[str] = None
+    model_mode: str = "hawkears"
+    birdcode_checkpoint: str = "data/ckpt-birdcode"
+    birdcode_mapping_file: str = "data/birdcode-mapping.json"
+    birdcode_batch_size: int = 1
+    birdnet_checkpoint: str = "data/ckpt-birdnet"
+    birdnet_mapping_file: str = "data/birdnet-mapping.json"
+    birdnet_batch_size: int = 1
+    birdnet_overlap_seconds: float = 1.5
+    class_catalog: str = "data/classes.csv"
+
+    # Regional calibration of mapped BirdCODE probabilities. Slope 1 and
+    # intercept 0 provide identity calibration for older configurations.
+    birdcode_platt_slope: float = 1.0
+    birdcode_platt_intercept: float = 0.0
+    birdcode_platt_epsilon: float = 1e-7
+
+    # Regional calibration of mapped BirdNET probabilities.
+    birdnet_platt_slope: float = 1.0
+    birdnet_platt_intercept: float = 0.0
+    birdnet_platt_epsilon: float = 1e-7
+
+    # Optional calibration of the final HawkEars ensemble probabilities.
+    hawkears_platt_slope: float = 1.0
+    hawkears_platt_intercept: float = 0.0
+    hawkears_platt_epsilon: float = 1e-7
 
     low_band_classifier: bool = True  # if true, include low-band classifier
     low_band_ckpt_folder: str = "data/ckpt-low-band"

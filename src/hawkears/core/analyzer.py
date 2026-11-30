@@ -9,6 +9,7 @@ from pathlib import Path
 import threading
 from typing import Callable, Collection, Mapping, Optional, Sequence
 
+import numpy as np
 import polars as pl
 import pandas as pd
 
@@ -27,6 +28,16 @@ from hawkears.core.occurrence_manager import OccurrenceManager
 from hawkears.core.raven import write_raven_selection_table
 from hawkears.core.worker_models import Predictor, WorkerModelCache
 from hawkears.heuristics.base import HeuristicsManager
+from hawkears.core.model_modes import (
+    calibration,
+    combine_scores,
+    load_birdcode,
+    load_birdnet,
+    parse_model_mode,
+    prepare_birdnet,
+    regional_class_rows,
+    scale_scores,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +76,11 @@ class Analyzer:
     Basic inference logic using Predictor class, with multi-threading and multi-recording support.
     """
 
+    do_frames = False
+    model_mode = "hawkears"
+    model_families = ("hawkears",)
+    _hawk_platt = (1.0, 0.0, 1e-7)
+
     def __init__(
         self, cfg: HawkEarsBaseConfig, include_names: Collection[str] | None = None
     ):
@@ -74,7 +90,29 @@ class Analyzer:
         self.result_dataframes: list[tuple[Path, pd.DataFrame]] = []
         self._dataframes_lock = threading.Lock()
         self._progress_lock = threading.Lock()
-        self.class_mgr = ClassManager(cfg, include_names)
+        self.model_mode = cfg.hawkears.model_mode
+        self.model_families = parse_model_mode(self.model_mode)
+        if "hawkears" in self.model_families:
+            self._hawk_platt = calibration(cfg, "hawkears")
+            if self._hawk_platt[:2] != (1.0, 0.0) and (
+                cfg.infer.scaling_coefficient != 1.0
+                or cfg.infer.scaling_intercept != 0.0
+            ):
+                raise ValueError(
+                    "HawkEars ensemble Platt scaling requires identity per-checkpoint scaling."
+                )
+            self.class_mgr = ClassManager(cfg, include_names)
+        else:
+            self.class_mgr = ClassManager(
+                cfg, include_names, class_rows=regional_class_rows(cfg)
+            )
+        self._external_platt = {
+            family: calibration(cfg, family)
+            for family in self.model_families
+            if family != "hawkears"
+        }
+        if "birdnet" in self.model_families:
+            self._birdnet_snapshot = prepare_birdnet(cfg)
 
     def _load_heuristics_manager(self, audio):
         """
@@ -141,9 +179,63 @@ class Analyzer:
         - task_id: Task ID for the progress bar.
         - file_sizes (dict, optional): Mapping of recording_path to file size in bytes.
         """
+        frames_only = self.do_frames and not (
+            self.do_audacity
+            or self.do_csv
+            or self.do_raven
+            or self.return_results
+            or self.recording_callback is not None
+        )
         with worker_models.startup() if worker_models is not None else nullcontext():
-            predictor = Predictor(self.cfg.misc.ckpt_folder, cfg=self.cfg)
-            heuristics_manager = self._load_heuristics_manager(predictor.audio)
+            predictor = (
+                Predictor(self.cfg.misc.ckpt_folder, cfg=self.cfg)
+                if "hawkears" in self.model_families
+                else None
+            )
+            labeler = predictor
+            external = {}
+            mappings = {}
+            decode_errors = ()
+            if self.model_families != ("hawkears",):
+                from britekit.core.frame_grid import frame_count
+
+                # Staggered HawkEars windows can extend before the requested start.
+                first_frame = frame_count(start_seconds, self.cfg.train.sed_fps)
+                classes = self.class_mgr.all_classes()
+                codes = [entry.model_code for entry in classes]
+                if predictor is not None and predictor.class_codes != codes:
+                    raise InferenceError("HawkEars checkpoint class order disagrees")
+                if "birdcode" in self.model_families:
+                    from britekit.core.birdcode import BirdCodeDecodeError
+
+                    external["birdcode"], mappings["birdcode"] = load_birdcode(
+                        self.cfg, codes
+                    )
+                    decode_errors += (BirdCodeDecodeError,)
+                if "birdnet" in self.model_families:
+                    from britekit.core.birdnet import BirdNetDecodeError
+
+                    external["birdnet"], mappings["birdnet"] = load_birdnet(
+                        self.cfg, codes, self._birdnet_snapshot
+                    )
+                    decode_errors += (BirdNetDecodeError,)
+                if labeler is None:
+                    from britekit.core.score_labeler import ScoreLabeler
+
+                    labeler = ScoreLabeler(
+                        self.cfg,
+                        [entry.name for entry in classes],
+                        [entry.code for entry in classes],
+                        [entry.alt_name for entry in classes],
+                        [entry.alt_code for entry in classes],
+                    )
+            heuristics_manager = (
+                self._load_heuristics_manager(
+                    predictor.audio if predictor is not None else None
+                )
+                if not frames_only
+                else None
+            )
 
         # Initial_start_times is a list of seed values for the spectrogram start times.
         # For example, suppose initial_start_times = [0, 1.0, 2.0] with 3 models.
@@ -151,7 +243,9 @@ class Analyzer:
         # model 3 uses [-1.0, 2.0, 5.0, ...].
         end_offset = start_seconds + self.cfg.audio.spec_duration - 0.5
 
-        if self.cfg.infer.max_models == 12:
+        if predictor is None:
+            initial_start_times = []
+        elif self.cfg.infer.max_models == 12:
             # models will be paired up, 6 per segment at 1/2-second intervals
             initial_start_times = util.get_range(start_seconds, end_offset, 0.5)
         elif self.cfg.infer.max_models == 9:
@@ -208,15 +302,87 @@ class Analyzer:
             if progress is None and not self.quiet:
                 logging.info(f"[Thread {thread_num}] Processing {recording_path}")
 
-            if top:
+            coverage = available = None
+            decode_options = {}
+            if len(self.model_families) > 1:
+                from britekit.core.audio import decode_audio
+
+                try:
+                    decode_options["decoded_audio"] = decode_audio(recording_path)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    if not skip_unreadable:
+                        raise InferenceError(
+                            f'Could not load recording "{recording_path}": {exc}'
+                        ) from exc
+                    logger.warning(
+                        "Skipping unreadable recording %s: %s", recording_path, exc
+                    )
+                    if progress is not None:
+                        progress.advance(task_id, file_sizes.get(recording_path, 0))
+                    continue
+            if predictor is None:
+                frame_map = None
+            elif top:
                 _, frame_map, _ = predictor.get_recording_scores(recording_path)
+            elif self.do_frames or external or self._hawk_platt[:2] != (1, 0):
+                scored = predictor.get_overlapping_scores(
+                    recording_path,
+                    initial_start_times,
+                    return_coverage=True,
+                    **decode_options,
+                )
+                frame_map, coverage = (None, None) if scored is None else scored
             else:
                 frame_map = predictor.get_overlapping_scores(
                     recording_path, initial_start_times
                 )
 
+            hawk_decode_error = (
+                getattr(predictor.audio, "load_error", None)
+                if frame_map is None and predictor is not None
+                else None
+            )
+            if external and hawk_decode_error is None:
+                maps = []
+                duration = None
+                if frame_map is not None:
+                    duration = predictor.audio.seconds()
+                    maps.append(
+                        (
+                            scale_scores(frame_map, self._hawk_platt),
+                            coverage,
+                            np.ones(len(codes), dtype=bool),
+                        )
+                    )
+                try:
+                    for family, backend in external.items():
+                        result = backend.get_frame_map(
+                            recording_path,
+                            start_seconds=start_seconds,
+                            recording_duration_sec=duration,
+                            **decode_options,
+                        )
+                        maps.append(
+                            (
+                                scale_scores(
+                                    result.scores, self._external_platt[family]
+                                ),
+                                result.frame_coverage,
+                                result.class_coverage,
+                            )
+                        )
+                except decode_errors as exc:
+                    if not skip_unreadable:
+                        raise
+                    logger.warning("Skipping unreadable recording: %s", exc)
+                    if progress is not None:
+                        progress.advance(task_id, file_sizes.get(recording_path, 0))
+                    continue
+                frame_map, available = combine_scores(maps, first_frame=first_frame)
+                coverage = available.any(axis=1)
+
             if frame_map is None:
-                audio_error = getattr(predictor.audio, "load_error", None)
+                audio_error = hawk_decode_error
                 logger.warning(
                     "No predictions generated for %s (length=%.2f seconds, "
                     "audio_error=%s)",
@@ -245,14 +411,50 @@ class Analyzer:
                 self._recording_finished(recording_path, progress_callback)
                 continue
 
-            if heuristics_manager is not None:
-                # update the frame map with special logic for some species,
-                # then restore audio settings
-                heuristics_manager.process_recording(
-                    recording_path, frame_map, start_seconds
+            recording_stem = getattr(self, "_output_names", {}).get(
+                recording_path, Path(recording_path).stem
+            )
+            if self.do_frames:
+                path = Path(output_path) / f"{recording_stem}_frames.npz"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                masks = {} if available is None else {"coverage": available}
+                np.savez(
+                    path,
+                    scores=frame_map,
+                    frame_coverage=coverage,
+                    class_codes=np.asarray(
+                        codes if external else predictor.class_codes, dtype=str
+                    ),
+                    frame_rate=labeler.cfg.train.sed_fps,
+                    **masks,
                 )
-                predictor.audio.set_config(self.cfg, resample=False)
+                if frames_only:
+                    if progress is not None:
+                        progress.advance(task_id, file_sizes.get(recording_path, 0))
+                    self._recording_finished(recording_path, progress_callback)
+                    continue
 
+            if not external and self._hawk_platt[:2] != (1.0, 0.0):
+                frame_map = scale_scores(frame_map, self._hawk_platt)
+                if coverage is not None:
+                    frame_map[~coverage] = 0
+            if heuristics_manager is not None and len(frame_map):
+                try:
+                    if available is None:
+                        heuristics_manager.process_recording(
+                            recording_path, frame_map, start_seconds
+                        )
+                    else:
+                        heuristics_manager.process_recording_with_coverage(
+                            recording_path, frame_map, start_seconds, available
+                        )
+                finally:
+                    if predictor is not None:
+                        predictor.audio.set_config(self.cfg, resample=False)
+
+            if available is not None:
+                # Keep missing evidence below even a zero detection threshold.
+                frame_map[~available] = -1
             if top:
                 start_frame = int(start_seconds * predictor.cfg.train.sed_fps)
                 predictor.show_scores(None, frame_map[start_frame:])
@@ -260,13 +462,10 @@ class Analyzer:
             # update scores before output
             rarities_frame_map = self._update_frame_map(frame_map, recording_path)
 
-            recording_stem = getattr(self, "_output_names", {}).get(
-                recording_path, Path(recording_path).stem
-            )
             if self.do_audacity:
                 file_path = str(Path(output_path) / f"{recording_stem}_scores.txt")
                 Path(file_path).parent.mkdir(parents=True, exist_ok=True)
-                self._save_audacity_labels(predictor, frame_map, file_path)
+                self._save_audacity_labels(labeler, frame_map, file_path)
 
                 if rarities_frame_map is not None:
                     rarities_dir = str(Path(output_path) / "rarities")
@@ -275,7 +474,7 @@ class Analyzer:
                     file_path = str(Path(rarities_dir) / f"{recording_stem}_scores.txt")
                     Path(file_path).parent.mkdir(parents=True, exist_ok=True)
                     self._save_audacity_labels(
-                        predictor, rarities_frame_map, file_path, False
+                        labeler, rarities_frame_map, file_path, False
                     )
 
             dataframe = None
@@ -285,9 +484,7 @@ class Analyzer:
                 or self.return_results
                 or self.recording_callback is not None
             ):
-                dataframe = predictor.get_dataframe(
-                    None, frame_map, None, recording_stem
-                )
+                dataframe = labeler.get_dataframe(None, frame_map, None, recording_stem)
                 dataframe = self._filter_output_dataframe(dataframe)
                 dataframe = self._split_long_dataframe_labels(dataframe)
                 dataframe = self._filter_short_dataframe_labels(dataframe)
@@ -302,7 +499,7 @@ class Analyzer:
 
             if self.do_csv:
                 rarities_df = (
-                    predictor.get_dataframe(
+                    labeler.get_dataframe(
                         None, rarities_frame_map, None, recording_stem
                     )
                     if rarities_frame_map is not None
@@ -336,7 +533,48 @@ class Analyzer:
                 break
 
         if thread_num == 1:
-            predictor.save_manifest(output_path)
+            if not external:
+                predictor.save_manifest(output_path)
+            else:
+                self._save_external_manifest(output_path, predictor, mappings)
+
+    def _save_external_manifest(self, output_path, predictor, mappings):
+        from britekit.core.util import cfg_to_pure
+
+        metadata = {"model_mode": self.model_mode}
+        for family, mapping in mappings.items():
+            metadata[family] = {
+                "checkpoint": getattr(self.cfg.hawkears, f"{family}_checkpoint"),
+                "decoder": "britekit",
+                "region": mapping["region"],
+                "mapping_version": mapping["mapping_version"],
+                "source": mapping[family],
+                "platt": dict(
+                    zip(("slope", "intercept", "epsilon"), self._external_platt[family])
+                ),
+            }
+        if "birdnet" in mappings:
+            metadata["birdnet"].update(
+                segment_seconds=3.0,
+                overlap_seconds=self.cfg.hawkears.birdnet_overlap_seconds,
+            )
+        if predictor is not None:
+            metadata["hawkears_platt"] = dict(
+                zip(("slope", "intercept", "epsilon"), self._hawk_platt)
+            )
+            predictor.save_manifest(output_path, metadata=metadata)
+        else:
+            import yaml
+
+            metadata["classes"] = [
+                {"name": entry.name, "code": entry.model_code}
+                for entry in self.class_mgr.all_classes()
+            ]
+            metadata["inference"] = cfg_to_pure(self.cfg.infer)
+            manifest = Path(output_path) / "manifest.yaml"
+            manifest.write_text(
+                yaml.safe_dump(metadata, sort_keys=False), encoding="utf-8"
+            )
 
     def _recording_finished(self, recording_path, progress_callback) -> None:
         if progress_callback is None:
@@ -629,8 +867,8 @@ class Analyzer:
         Args:
         - input_path (str): Recording or directory containing recordings.
         - output_path (str): Output directory.
-        - rtypes (list[str]): List of output formats. Valid values are "audacity", "csv" or
-          "raven". Only the first three characters are needed, so ["aud", "csv", "rav"] is fine.
+        - rtypes (list[str]): List of output formats. Valid values are "audacity", "csv",
+          "raven", and "frames". Label formats may be abbreviated to their first three letters.
         - date (str): If specified, recording date or "file" to get dates from filenames.
         - start_seconds (float): Where to start processing each recording, in seconds.
         - recurse (bool): If specified, process sub-directories of the input directory.
@@ -671,6 +909,11 @@ class Analyzer:
         self.do_csv = False
         self.do_audacity = False
         self.do_raven = False
+        self.do_frames = "frames" in rtypes
+        if top and (self.do_frames or self.model_families != ("hawkears",)):
+            raise ValueError(
+                "--top requires HawkEars-only mode and a label output format."
+            )
         for val in rtypes:
             if val.startswith("aud"):
                 self.do_audacity = True

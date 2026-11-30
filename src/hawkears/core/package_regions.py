@@ -21,6 +21,7 @@ class ModelBundle:
     version: str
     url: str
     sha256: str
+    required_files: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,19 @@ class PackageRegion:
     name: str
     resource_package: str
     bundles: tuple[ModelBundle, ...]
+    birdcode_bundle: ModelBundle | None = None
+
+
+BIRDCODE_BUNDLE_FILES = (
+    "config.json",
+    "convnext-config.json",
+    "provenance.json",
+    "checkpoint/best_model.pt",
+    "checkpoint/labels.txt",
+    "licenses/THIRD-PARTY-NOTICES.md",
+    "licenses/BirdCODE-MIT.txt",
+    "licenses/ConvNeXt-Apache-2.0.txt",
+)
 
 
 DEFAULT_PACKAGE_REGION = "canada"

@@ -47,8 +47,12 @@ doi = {https://doi.org/10.1016/j.ecoinf.2025.103122},
 
 This repository contains HawkEars 2.0 and later versions. Because version 2.0 was a complete rewrite, using all new code based on [BriteKit](https://github.com/jhuus/BriteKit/), we used a new GitHub repository. HawkEars 1.0, which is described in the paper referenced above, is still available [here](https://github.com/jhuus/HawkEars1/).
 
+If you use BirdCODE-only or combined mode, also cite Fine, A., Hoffman, B., et al. (2026), [*BirdCODE: Detecting bird communication at scale*](https://doi.org/10.64898/2026.07.31.742086), bioRxiv. HawkEars uses a regional version of [Earth Species Project’s BirdCODE model](https://huggingface.co/EarthSpeciesProject/sed-birdcode).
+
 ## License
 HawkEars is distributed under the terms of the [MIT](https://spdx.org/licenses/MIT.html) license.
+
+BirdCODE attribution and full license texts are provided in the [third-party notices](install/canada/data/licenses/THIRD-PARTY-NOTICES.md). They are also included in the installed data and BirdCODE checkpoint archive.
 
 ## Installation
 
@@ -77,6 +81,15 @@ After installing with pip, either for a new or upgraded installation, initialize
 hawkears init
 ```
 This creates and populates several directories under the current working directory, and downloads the model checkpoint files. For an upgrade, this replaces the old model checkpoint files with new ones. Use `--dest <path>` to specify an alternative location, then change to that directory before running CLI analysis.
+
+To preview BirdCODE from a local model bundle, install the compatible loader wheel in the HawkEars environment. Keep the ZIP and its `.sha256` file together, then run:
+
+```
+hawkears init --models birdcode --birdcode-archive /path/to/birdcode-canada-v3.zip
+hawkears analyze recordings -o results --model-mode birdcode
+```
+
+Use `--models both` to also download the regular HawkEars checkpoints. See [the BirdCODE packaging notes](packaging/birdcode/README.md) for the local build and the [model modes guide](region-data/canada/README.md) for combined-mode usage.
 
 You can launch the GUI from the command-line on Windows, macOS or Linux as follows:
 ```

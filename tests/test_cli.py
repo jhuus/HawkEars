@@ -3,6 +3,7 @@ import signal
 
 from hawkears.cli import cli
 from hawkears.commands._analyze import _validate_label_length_limits
+from hawkears.core.model_modes import parse_model_mode
 from hawkears.gui.app import _initial_project_path
 
 
@@ -83,6 +84,27 @@ def test_analyze_second_ctrl_c_aborts_immediately(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert "Aborted!" in result.output
     assert installed_handlers[-1] is previous_handler
+
+
+def test_analyze_accepts_full_model_names_and_abbreviations(tmp_path, monkeypatch):
+    def fake_analyze(*args, **kwargs):
+        calls.append(parse_model_mode(kwargs["model_mode"]))
+
+    calls = []
+    monkeypatch.setattr("hawkears.commands._analyze.analyze", fake_analyze)
+    runner = CliRunner()
+    for mode, expected in (
+        ("hawkears", ("hawkears",)),
+        ("birdcode", ("birdcode",)),
+        ("birdnet", ("birdnet",)),
+        ("birdnet+hawkears+birdcode", ("hawkears", "birdcode", "birdnet")),
+        ("bc+hawkears+bn", ("hawkears", "birdcode", "birdnet")),
+    ):
+        result = runner.invoke(
+            cli, ["analyze", str(tmp_path), "--model-mode", mode, "--quiet"]
+        )
+        assert result.exit_code == 0, result.output
+        assert calls.pop() == expected
 
 
 def test_analyze_forwards_minimum_label_length(tmp_path, monkeypatch):

@@ -29,17 +29,52 @@ def get_config(
     return get_config_with_dict(yaml_cfg, data_root=root)
 
 
+def _normalize_model_settings(cfg):
+    from omegaconf import OmegaConf
+
+    # Accept model settings placed under infer. The hawkears section takes precedence.
+    infer = cfg.get("infer", {})
+    for key in (
+        "birdcode_platt_slope",
+        "birdcode_platt_intercept",
+        "birdcode_platt_epsilon",
+        "birdnet_platt_slope",
+        "birdnet_platt_intercept",
+        "birdnet_platt_epsilon",
+        "birdnet_overlap_seconds",
+    ):
+        if key in infer:
+            value = infer.pop(key)
+            if key not in cfg.get("hawkears", {}):
+                OmegaConf.update(cfg, f"hawkears.{key}", value, merge=False)
+    return cfg
+
+
 def _load_yaml(root: Path, name: str):
     from omegaconf import OmegaConf
 
     local_path = root / "yaml" / name
     if local_path.is_file():
-        return OmegaConf.load(local_path)
+        local = _normalize_model_settings(OmegaConf.load(local_path))
+        if name == "default.yaml":
+            resource = package_resources(default_package_region()).joinpath(
+                "yaml", name
+            )
+            if resource.is_file():
+                with resource.open("r", encoding="utf-8") as handle:
+                    packaged = OmegaConf.load(handle)
+                calibration_defaults = {
+                    key: value
+                    for key, value in packaged.get("hawkears", {}).items()
+                    if key.startswith(("birdcode_platt_", "birdnet_platt_"))
+                }
+                return OmegaConf.merge({"hawkears": calibration_defaults}, local)
+        return local
 
     resource = package_resources(default_package_region()).joinpath("yaml", name)
     if resource.is_file():
         with resource.open("r", encoding="utf-8") as handle:
-            return OmegaConf.load(handle)
+            return _normalize_model_settings(OmegaConf.load(handle))
     return None
 
 
@@ -54,6 +89,14 @@ def _resolve_runtime_paths(cfg: HawkEarsBaseConfig, root: Path) -> None:
     cfg.hawkears.low_band_ckpt_folder = cast(
         str, rooted(cfg.hawkears.low_band_ckpt_folder)
     )
+    for key in (
+        "birdcode_checkpoint",
+        "birdcode_mapping_file",
+        "birdnet_checkpoint",
+        "birdnet_mapping_file",
+        "class_catalog",
+    ):
+        setattr(cfg.hawkears, key, rooted(getattr(cfg.hawkears, key)))
     cfg.hawkears.include_list = rooted(cfg.hawkears.include_list)
     cfg.hawkears.exclude_list = rooted(cfg.hawkears.exclude_list)
     taxonomy_file = cfg.hawkears.taxonomy_file
@@ -115,7 +158,9 @@ def get_config_with_dict(
     if cfg_dict is not None:
         base_config = cast(
             HawkEarsBaseConfig,
-            OmegaConf.merge(base_config, OmegaConf.create(cfg_dict)),
+            OmegaConf.merge(
+                base_config, _normalize_model_settings(OmegaConf.create(cfg_dict))
+            ),
         )
         _resolve_runtime_paths(base_config, root)
     return base_config

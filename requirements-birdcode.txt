@@ -1,0 +1,5 @@
+# Install with Python 3.12 or newer in a virtual environment.
+# Run from the directory containing the locally built loader wheel.
+# During development, also pass the local HawkEars and BriteKit checkouts with -e.
+hawkears
+./sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl
