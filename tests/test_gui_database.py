@@ -1,7 +1,9 @@
 import json
 import os
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -12,6 +14,7 @@ from hawkears.gui.database.records import (
     SpeciesDefinition,
     SpeciesSource,
 )
+from hawkears.gui.database.result_queries import ResultQuery, ReviewSequence
 from hawkears.gui.database.schema import schema_version
 
 
@@ -1966,8 +1969,20 @@ def test_confirmation_aware_queue_skips_and_restores_group_items(tmp_path: Path)
     )
     detection_ids = database.review_queues.detection_ids(queue_id)
 
-    database.detections.set_review(detection_ids[0], ReviewVerdict.CORRECT)
-    database.review_queues.recalculate_for_detection(detection_ids[0])
+    with closing(ReviewSequence()) as sequence:
+        cancel = Event()
+        before = sequence.start(
+            database.path,
+            ResultQuery(queue_id=queue_id, review_state="unreviewed"),
+            detection_ids[0],
+            cancel,
+        )
+        assert before is not None and before.next_id == detection_ids[1]
+        database.detections.set_review(detection_ids[0], ReviewVerdict.CORRECT)
+        database.review_queues.recalculate_for_detection(detection_ids[0])
+        after = sequence.advance(detection_ids[0], cancel)
+        assert after is not None and after.detection_id == detection_ids[3]
+        assert (after.ordinal, after.total) == (4, 6)
 
     states = database.review_queues.item_states(queue_id)
     assert states[detection_ids[0]] == "reviewed"

@@ -71,9 +71,9 @@ Clicking **Manage runs** lets you review, rename or delete your analysis runs:
 
 ## Results
 
-The Results page displays detections from an analysis run or review queue. **Time of day** is calculated from the recording timestamp, and is shown as `—` when no usable start time is available. **Detection offset** is the detection's position relative to the start of its recording. Results can be filtered by text, species and review status. Click a column heading to sort the table.
+The Results page displays detections from an analysis run or review queue. **Time of day** is calculated from the recording timestamp, and is shown as `—` when no usable start time is available. **Detection offset** is the detection's position relative to the start of its recording. Results can be filtered by text, species and review status. Filters apply across all pages. Click a column heading to sort all matching detections in a run. Use **Previous page** and **Next page** to browse the matches.
 
-Click **Review displayed results** to review the results matching the current filters. Review begins with the selected row, or the first displayed result if no row is selected. You can also double-click a row to begin there.
+Click **Review displayed results** to review matches across all pages. Review begins with the selected row, or the first displayed result if no row is selected. You can also double-click a row to begin there.
 
 For a small analysis you may review all detections directly. For a large analysis, create a review queue to select a smaller, reproducible subset.
 

@@ -4,13 +4,32 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from hawkears.core.app_paths import ApplicationPaths
 from hawkears.gui.database import ProjectDatabase
 from hawkears.gui.database.records import ReviewVerdict, SpeciesDefinition
 from hawkears.gui.services.spectrogram import ReviewSpectrogram
+from hawkears.gui.ui import main_window
 from hawkears.gui.ui.main_window import MainWindow
+
+
+def wait_for(condition):
+    for _ in range(300):
+        if condition():
+            return
+        QTest.qWait(20)
+    assert condition()
+
+
+def displayed_ids(window):
+    table = window.results_page.table
+    return [
+        table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        for row in range(table.rowCount())
+    ]
 
 
 @pytest.mark.parametrize("use_queue", [False, True])
@@ -28,10 +47,13 @@ def test_review_next_without_saving_and_stable_session_position(
         "test", {}, species_ids=[species.id], recording_ids=[recording.id]
     )
     item_id = database.analysis.item_ids(run_id)[recording.id]
+    monkeypatch.setattr(main_window, "RESULTS_PAGE_SIZE", 1)
+    ids = []
     for index in range(3):
-        database.detections.create_inferred(
+        detection = database.detections.create_inferred(
             recording.id, item_id, species.id, index * 3000, (index + 1) * 3000, 0.9
         )
+        ids.append(detection.id)
     window = MainWindow(
         class_catalog=[definition], application_paths=ApplicationPaths(tmp_path)
     )
@@ -46,43 +68,47 @@ def test_review_next_without_saving_and_stable_session_position(
             )
             window._load_results(selected_queue_id=queue_id)
         window.results_page.select_unreviewed()
-        ids = window.results_page.visible_detection_ids()
-        window._start_review(ids[0])
+        wait_for(lambda: window.results_page.open_button.isEnabled())
+        assert displayed_ids(window) == ids[:1]
+        window.results_page.open_button.click()
+        wait_for(lambda: page._detection_id == ids[0])
         assert page.position.text() == "Detection 1 of 3 in this review session"
         assert page.next_button.isEnabled()
         assert not page.save_button.isEnabled()
         page.correct_button.click()
         page.notes.setPlainText("Unsaved notes")
         page.next_button.click()
-        assert page._detection_id == ids[1]
+        wait_for(lambda: page._detection_id == ids[1])
         assert page.position.text() == "Detection 2 of 3 in this review session"
         assert database.detections.get_result(ids[0]).review_verdict is None
         assert database.detections.get_result(ids[0]).review_notes == ""
         page.previous_button.click()
-        assert page._detection_id == ids[0]
+        wait_for(lambda: page._detection_id == ids[0])
         assert page.notes.toPlainText() == ""
         assert page.verdict_group.checkedButton() is None
         page.correct_button.click()
         page.save_button.click()
-        assert page._detection_id == ids[1]
+        wait_for(lambda: page._detection_id == ids[1])
         assert page.position.text() == "Detection 2 of 3 in this review session"
-        assert not window.results_page.is_detection_visible(ids[0])
         page.previous_button.click()
-        assert page._detection_id == ids[0]
+        wait_for(lambda: page._detection_id == ids[0])
         page.uncertain_button.click()
         page.next_button.click()
         assert (
             database.detections.get_result(ids[0]).review_verdict
             is ReviewVerdict.CORRECT
         )
+        wait_for(lambda: page._detection_id == ids[1])
         page.next_button.click()
-        assert page._detection_id == ids[2]
+        wait_for(lambda: page._detection_id == ids[2])
         assert page.next_button.text() == "Finish without saving"
         page.next_button.click()
         assert window.pages.currentWidget() is window.results_page
         assert page._detection_id is None
         assert not page.next_button.isEnabled()
-        assert window._review_sequence == []
+        assert window._review_position is None
+        wait_for(lambda: window.results_page.open_button.isEnabled())
+        assert displayed_ids(window) == ids[1:2]
         assert database.detections.get_result(ids[1]).review_verdict is None
         assert database.detections.get_result(ids[2]).review_verdict is None
     finally:
@@ -155,6 +181,7 @@ def test_project_switch_clears_review_and_ignores_pending_spectrogram(
     try:
         window._activate_project("first", database=first)
         window._start_review(first_id)
+        wait_for(lambda: page._detection_id == first_id)
         page.correct_button.click()
         page.notes.setPlainText("Review of the first project's recording")
         old_request_id = pending_requests[-1][0]
@@ -199,8 +226,9 @@ def test_project_switch_clears_review_and_ignores_pending_spectrogram(
 
         # Opening a visible result in the new project still permits review.
         window.results_page.search.clear()
+        wait_for(lambda: window.results_page.open_button.isEnabled())
         window._review_results_selection()
-        assert "second.wav" in page.detection_meta.text()
+        wait_for(lambda: "second.wav" in page.detection_meta.text())
         page.correct_button.click()
         page.notes.setPlainText("Review of the second project's recording")
         page._save(False)
@@ -294,6 +322,7 @@ def test_review_without_a_correction_restores_original_species(
         corrected = database.detections.get(detection.id)
         assert corrected.current.species_id != original_species.id
         window._start_review(detection.id)
+        wait_for(lambda: window.review_page._detection_id == detection.id)
         assert window.review_page.detection_title.text().startswith("Alder Flycatcher")
         assert window.review_page.correction.currentText() == "Willow Flycatcher"
         window.review_page.correct_button.click()
@@ -368,14 +397,15 @@ def test_queue_save_and_next_preserves_successor_with_all_review_states(
         window._load_results(selected_run_id=run_id, selected_queue_id=queue_id)
         window.results_page.review.setCurrentText("All review states")
         window._start_review(queued_ids[0])
+        wait_for(lambda: window.review_page._detection_id == queued_ids[0])
 
         window._save_review(queued_ids[0], ReviewVerdict.CORRECT, "", "", advance=True)
 
-        assert window.review_page._detection_id == queued_ids[1]
+        wait_for(lambda: window.review_page._detection_id == queued_ids[1])
 
         window._save_review(queued_ids[1], ReviewVerdict.CORRECT, "", "", advance=True)
 
-        assert window.pages.currentIndex() == 3
+        wait_for(lambda: window.pages.currentIndex() == 3)
     finally:
         window.review_page.spectrogram.shutdown()
         window.close()
@@ -412,5 +442,60 @@ def test_analyze_navigation_requires_recording_directory_and_species(tmp_path):
         assert not window.nav_buttons[1].isEnabled()
     finally:
         window.review_page.spectrogram.shutdown()
+        window.close()
+        app.processEvents()
+
+
+
+def test_results_filter_and_sort_apply_to_the_entire_run(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(main_window, "RESULTS_PAGE_SIZE", 2)
+    database = ProjectDatabase.create(tmp_path / "paging.hawkears", "Paging")
+    species = database.species.add("Marsh Wren")
+    a = database.recordings.add(tmp_path / "a.wav", recorded_at="2014-06-15")
+    b = database.recordings.add(tmp_path / "b.wav", recorded_at="2015-06-15")
+    run_id = database.analysis.create_run(
+        "test", {}, species_ids=[species.id], recording_ids=[a.id, b.id]
+    )
+    items = database.analysis.item_ids(run_id)
+    detections = [
+        database.detections.create_inferred(
+            rec.id, items[rec.id], species.id, start, start + 1000, score
+        ).id
+        for rec, start, score in (
+            (b, 1000, 0.95),
+            (a, 8000, 0.9),
+            (b, 3000, 0.8),
+            (a, 2000, 0.7),
+            (b, 5000, 0.5),
+        )
+    ]
+    window = MainWindow(class_catalog=[], application_paths=ApplicationPaths(tmp_path))
+    try:
+        window._activate_project("Paging", database=database)
+        page = window.results_page
+        wait_for(lambda: page.next_page.isEnabled())
+        assert displayed_ids(window) == detections[:2]
+        page.next_page.click()
+        wait_for(lambda: displayed_ids(window) == detections[2:4])
+        page.next_page.click()
+        wait_for(lambda: not page.next_page.isEnabled() and page.previous_page.isEnabled())
+        assert displayed_ids(window) == detections[4:]
+        page.previous_page.click()
+        wait_for(lambda: displayed_ids(window) == detections[2:4])
+
+        page.search.setText("2014-06")
+        wait_for(lambda: page.open_button.isEnabled())
+        assert displayed_ids(window) == [detections[1], detections[3]]
+        assert page.count.text() == "1–2 of 2 detections"
+        assert not page.previous_page.isEnabled()
+
+        page.search.clear()
+        page.table.horizontalHeader().setSortIndicator(2, Qt.SortOrder.AscendingOrder)
+        wait_for(lambda: page.next_page.isEnabled())
+        assert displayed_ids(window) == [detections[3], detections[1]]
+        page.next_page.click()
+        wait_for(lambda: displayed_ids(window) == [detections[0], detections[2]])
+    finally:
         window.close()
         app.processEvents()

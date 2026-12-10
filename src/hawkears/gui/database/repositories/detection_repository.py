@@ -1,7 +1,7 @@
 """Detection creation, revision history, and review persistence."""
 
-from pathlib import Path
 import sqlite3
+from pathlib import Path
 from typing import Optional, Sequence
 
 from hawkears.gui.database.connection import connect, transaction
@@ -18,6 +18,13 @@ from hawkears.gui.database.records import (
     SpeciesReport,
     ValidatedReport,
 )
+from hawkears.gui.database.result_queries import (
+    QUEUE_RESULT_JOINS,
+    RESULT_JOINS,
+    RESULT_SELECT,
+    result_from_row,
+)
+
 
 _UNCHANGED = object()
 
@@ -57,30 +64,6 @@ def _revision_from_row(row: sqlite3.Row) -> DetectionRevision:
         change_notes=row["change_notes"],
         created_by=row["created_by"],
         created_at=row["created_at"],
-    )
-
-
-def _result_from_row(row: sqlite3.Row) -> DetectionResult:
-    return DetectionResult(
-        detection_id=row["detection_id"],
-        analysis_run_id=row["analysis_run_id"],
-        analysis_run_name=row["analysis_run_name"],
-        species_name=row["species_name"],
-        score=row["score"],
-        recording_name=row["recording_name"],
-        start_ms=row["start_ms"],
-        end_ms=row["end_ms"],
-        recorded_at=row["recorded_at"],
-        latitude=row["latitude"],
-        longitude=row["longitude"],
-        region_code=row["region_code"],
-        location_name=row["location_name"],
-        review_verdict=(
-            ReviewVerdict(row["review_verdict"])
-            if row["review_verdict"] is not None
-            else None
-        ),
-        review_notes=row["review_notes"],
     )
 
 
@@ -577,67 +560,7 @@ class DetectionRepository:
     ) -> list[DetectionResult]:
         connection = connect(self.database_path, readonly=True)
         try:
-            query = """
-                SELECT detection.id AS detection_id,
-                       analysis_run.id AS analysis_run_id,
-                       analysis_run.name AS analysis_run_name,
-                       species.common_name AS species_name,
-                       detection.score,
-                       recording.display_name AS recording_name,
-                       detection_revision.start_ms,
-                       detection_revision.end_ms,
-                       coalesce(
-                           analysis_item.recorded_at,
-                           recording.recorded_at,
-                           CASE WHEN json_extract(
-                               analysis_run.settings_json,
-                               '$.location.date_mode'
-                           ) = 'specific' THEN json_extract(
-                               analysis_run.settings_json,
-                               '$.location.date'
-                           ) END
-                       ) AS recorded_at,
-                       coalesce(
-                           analysis_item.latitude,
-                           recording.latitude,
-                           json_extract(
-                               analysis_run.settings_json,
-                               '$.location.latitude'
-                           )
-                       ) AS latitude,
-                       coalesce(
-                           analysis_item.longitude,
-                           recording.longitude,
-                           json_extract(
-                               analysis_run.settings_json,
-                               '$.location.longitude'
-                           )
-                       ) AS longitude,
-                       coalesce(
-                           analysis_item.region_code,
-                           recording.region_code,
-                           json_extract(
-                               analysis_run.settings_json,
-                               '$.location.region_code'
-                           )
-                       ) AS region_code,
-                       coalesce(
-                           analysis_item.location_name,
-                           recording.location_name
-                       ) AS location_name,
-                       review.verdict AS review_verdict,
-                       coalesce(review.notes, '') AS review_notes
-                FROM detection
-                JOIN detection_revision
-                  ON detection_revision.id = detection.current_revision_id
-                JOIN species ON species.id = detection_revision.species_id
-                JOIN recording ON recording.id = detection.recording_id
-                LEFT JOIN analysis_item
-                  ON analysis_item.id = detection.analysis_item_id
-                LEFT JOIN analysis_run
-                  ON analysis_run.id = analysis_item.analysis_run_id
-                LEFT JOIN review ON review.detection_id = detection.id
-            """
+            query = f"{RESULT_SELECT} {RESULT_JOINS}"
             parameters: tuple[object, ...] = ()
             if detection_id is not None:
                 query += " WHERE detection.id = ?"
@@ -647,7 +570,7 @@ class DetectionRepository:
                 parameters = (run_id,)
             query += " ORDER BY detection.id"
             return [
-                _result_from_row(row) for row in connection.execute(query, parameters)
+                result_from_row(row) for row in connection.execute(query, parameters)
             ]
         finally:
             connection.close()
@@ -667,79 +590,18 @@ class DetectionRepository:
                 "queue": "review_queue_item.position",
                 "score": (
                     "detection.score DESC, recording.display_name COLLATE NOCASE, "
-                    "current.start_ms"
+                    "detection_revision.start_ms"
                 ),
                 "chronological": (
-                    "recording.display_name COLLATE NOCASE, current.start_ms"
+                    "recording.display_name COLLATE NOCASE, "
+                    "detection_revision.start_ms"
                 ),
             }[queue["review_order"]]
             rows = list(
                 connection.execute(
                     f"""
-                    SELECT detection.id AS detection_id,
-                           analysis_run.id AS analysis_run_id,
-                           analysis_run.name AS analysis_run_name,
-                           species.common_name AS species_name,
-                           detection.score,
-                           recording.display_name AS recording_name,
-                           current.start_ms,
-                           current.end_ms,
-                           coalesce(
-                               analysis_item.recorded_at,
-                               recording.recorded_at,
-                               CASE WHEN json_extract(
-                                   analysis_run.settings_json,
-                                   '$.location.date_mode'
-                               ) = 'specific' THEN json_extract(
-                                   analysis_run.settings_json,
-                                   '$.location.date'
-                               ) END
-                           ) AS recorded_at,
-                           coalesce(
-                               analysis_item.latitude,
-                               recording.latitude,
-                               json_extract(
-                                   analysis_run.settings_json,
-                                   '$.location.latitude'
-                               )
-                           ) AS latitude,
-                           coalesce(
-                               analysis_item.longitude,
-                               recording.longitude,
-                               json_extract(
-                                   analysis_run.settings_json,
-                                   '$.location.longitude'
-                               )
-                           ) AS longitude,
-                           coalesce(
-                               analysis_item.region_code,
-                               recording.region_code,
-                               json_extract(
-                                   analysis_run.settings_json,
-                                   '$.location.region_code'
-                               )
-                           ) AS region_code,
-                           coalesce(
-                               analysis_item.location_name,
-                               recording.location_name
-                           ) AS location_name,
-                           review.verdict AS review_verdict,
-                           coalesce(review.notes, '') AS review_notes,
-                           review_queue_item.state AS queue_state
-                    FROM review_queue_item
-                    JOIN review_queue
-                      ON review_queue.id = review_queue_item.review_queue_id
-                    JOIN analysis_run
-                      ON analysis_run.id = review_queue.analysis_run_id
-                    JOIN detection
-                      ON detection.id = review_queue_item.detection_id
-                    JOIN detection_revision AS current
-                      ON current.id = detection.current_revision_id
-                    JOIN species ON species.id = current.species_id
-                    JOIN recording ON recording.id = detection.recording_id
-                    LEFT JOIN analysis_item
-                      ON analysis_item.id = detection.analysis_item_id
-                    LEFT JOIN review ON review.detection_id = detection.id
+                    {RESULT_SELECT}, review_queue_item.state AS queue_state
+                    {QUEUE_RESULT_JOINS}
                     WHERE review_queue_item.review_queue_id = ?
                     ORDER BY {ordering}
                     """,
@@ -747,7 +609,7 @@ class DetectionRepository:
                 )
             )
             return (
-                [_result_from_row(row) for row in rows],
+                [result_from_row(row) for row in rows],
                 {row["detection_id"]: row["queue_state"] for row in rows},
             )
         finally:

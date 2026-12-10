@@ -98,6 +98,16 @@ from hawkears.gui.database.records import (
     SpeciesProcessingSummary,
     ValidatedReport,
 )
+from hawkears.gui.database.result_queries import (
+    ResultPage,
+    ResultQuery,
+    ReviewPosition,
+    SortKey,
+    detected_species,
+    fetch_page,
+    result_location,
+)
+from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
 from hawkears.gui.recording_time import detection_time_of_day
 from hawkears.gui.ui.analysis_run_display import run_counts, run_details, run_label
 from hawkears.gui.diagnostics import diagnostic_directory
@@ -126,6 +136,7 @@ from hawkears.gui.ui.species_dialog import SpeciesDialog
 logger = logging.getLogger(__name__)
 
 PROJECT_URL = "https://github.com/jhuus/HawkEars"
+RESULTS_PAGE_SIZE = 250
 
 
 def playback_progress_us(
@@ -222,25 +233,6 @@ class NumericTableWidgetItem(QTableWidgetItem):
         if left is not None and right is not None:
             return float(left) < float(right)
         return super().__lt__(other)
-
-
-class RecordingTableWidgetItem(QTableWidgetItem):
-    """Sort recordings chronologically when their names match."""
-
-    SECONDARY_SORT_ROLE = Qt.ItemDataRole.UserRole + 1
-    PRIMARY_SORT_ROLE = Qt.ItemDataRole.UserRole + 2
-
-    def __init__(self, recording_name: str, start_ms: int) -> None:
-        super().__init__(recording_name)
-        self.setData(self.PRIMARY_SORT_ROLE, recording_name)
-        self.setData(self.SECONDARY_SORT_ROLE, start_ms)
-
-    def __lt__(self, other: QTableWidgetItem) -> bool:
-        left_name = str(self.data(self.PRIMARY_SORT_ROLE))
-        right_name = str(other.data(self.PRIMARY_SORT_ROLE))
-        left_offset = int(self.data(self.SECONDARY_SORT_ROLE))
-        right_offset = int(other.data(self.SECONDARY_SORT_ROLE))
-        return (left_name, left_offset) < (right_name, right_offset)
 
 
 class WelcomePage(QWidget):
@@ -1231,6 +1223,8 @@ class AnalysisRunsDialog(QDialog):
 
 
 class ResultsPage(QWidget):
+    filters_changed = Signal()
+    page_requested = Signal(int)
     review_requested = Signal(int)
     run_changed = Signal(object)
     queue_changed = Signal(object)
@@ -1314,23 +1308,22 @@ class ResultsPage(QWidget):
         self.search.setPlaceholderText(
             self.tr("Search species, recording, date or location…")
         )
-        self.search.textChanged.connect(self._apply_filters)
+        self.search.textChanged.connect(self.filters_changed)
         self.species = QComboBox()
         self.species.addItem(self.tr("All species"))
-        self.species.currentTextChanged.connect(self._apply_filters)
+        self.species.currentIndexChanged.connect(self.filters_changed)
         self.review = QComboBox()
-        self.review.addItems(
-            [
-                self.tr("All review states"),
-                self.tr("Unreviewed"),
-                self.tr("Reviewed"),
-                self.tr("Correct"),
-                self.tr("Incorrect"),
-                self.tr("Uncertain"),
-                self.tr("Skipped"),
-            ]
-        )
-        self.review.currentTextChanged.connect(self._apply_filters)
+        for label, value in (
+            (self.tr("All review states"), ""),
+            (self.tr("Unreviewed"), "unreviewed"),
+            (self.tr("Reviewed"), "reviewed"),
+            (self.tr("Correct"), "correct"),
+            (self.tr("Incorrect"), "incorrect"),
+            (self.tr("Uncertain"), "uncertain"),
+            (self.tr("Skipped"), "skipped"),
+        ):
+            self.review.addItem(label, value)
+        self.review.currentIndexChanged.connect(self.filters_changed)
         self.confirmation_toggle = QCheckBox(
             self.tr("Skip remaining after confirmation")
         )
@@ -1381,9 +1374,11 @@ class ResultsPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSortingEnabled(True)
-        self.table.sortItems(1, Qt.SortOrder.DescendingOrder)
         header = self.table.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(1, Qt.SortOrder.DescendingOrder)
+        header.sortIndicatorChanged.connect(self.filters_changed)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setMinimumSectionSize(55)
         header.setResizeContentsPrecision(200)
@@ -1408,8 +1403,16 @@ class ResultsPage(QWidget):
         self.open_button.setProperty("primary", True)
         self.open_button.setEnabled(False)
         self.open_button.clicked.connect(self._open_current)
+        self.previous_page = QPushButton(self.tr("Previous page"))
+        self.next_page = QPushButton(self.tr("Next page"))
+        self.previous_page.clicked.connect(lambda: self.page_requested.emit(-1))
+        self.next_page.clicked.connect(lambda: self.page_requested.emit(1))
+        self.previous_page.setEnabled(False)
+        self.next_page.setEnabled(False)
         footer.addWidget(self.count)
         footer.addStretch()
+        footer.addWidget(self.previous_page)
+        footer.addWidget(self.next_page)
         footer.addWidget(self.open_button)
         outer.addLayout(footer)
 
@@ -1541,6 +1544,9 @@ class ResultsPage(QWidget):
             self.confirmation_toggle.blockSignals(False)
         self.review_order.blockSignals(False)
         self.delete_queue_button.setEnabled(queue_id is not None)
+        header = self.table.horizontalHeader()
+        header.setSectionsClickable(queue_id is None)
+        header.setSortIndicatorShown(queue_id is None)
 
     def _delete_queue(self) -> None:
         queue_id = self.current_queue_id()
@@ -1571,111 +1577,85 @@ class ResultsPage(QWidget):
 
     def select_queue(self, queue_id: int | None) -> None:
         index = self.queue.findData(queue_id)
+        blocked = self.queue.blockSignals(True)
         self.queue.setCurrentIndex(max(0, index))
+        self.queue.blockSignals(blocked)
         self._sync_review_order()
 
     def select_unreviewed(self) -> None:
-        self.review.setCurrentText(self.tr("Unreviewed"))
+        self.review.setCurrentIndex(self.review.findData("unreviewed"))
 
-    def set_detections(
-        self,
-        detections: list[DetectionResult],
-        *,
-        preserve_order: bool = False,
-        queue_states: dict[int, str] | None = None,
+    def result_query(self) -> ResultQuery:
+        header = self.table.horizontalHeader()
+        return ResultQuery(
+            run_id=self.current_run_id(),
+            queue_id=self.current_queue_id(),
+            queue_order=str(self.review_order.currentData()),
+            search=self.search.text().strip(),
+            species=self.species.currentData(),
+            review_state=str(self.review.currentData()),
+            sort_column=header.sortIndicatorSection(),
+            descending=header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder,
+            review_labels=tuple(
+                (self.review.itemData(index), self.review.itemText(index))
+                for index in range(1, self.review.count())
+            ),
+        )
+
+    def set_loading(self) -> None:
+        self.count.setText(self.tr("Loading detections…"))
+        self.table.viewport().setEnabled(False)
+        self.open_button.setEnabled(False)
+        self.previous_page.setEnabled(False)
+        self.next_page.setEnabled(False)
+
+    def show_results(
+        self, page: ResultPage | None, selected_id: int | None = None
     ) -> None:
-        queue_states = queue_states or {}
-        self.table.setSortingEnabled(False)
+        self.table.clearContents()
+        self.table.setCurrentCell(-1, -1)
+        detections = page.detections if page is not None else ()
+        skipped_ids = page.skipped if page is not None else set()
         self.table.setRowCount(len(detections))
-        species_names = sorted({item.species_name for item in detections})
-        selected_species = self.species.currentText()
+        self.table.viewport().setEnabled(True)
+        selected_species = self.species.currentData()
+        names = page.species if page is not None else ()
         self.species.blockSignals(True)
         self.species.clear()
         self.species.addItem(self.tr("All species"))
-        self.species.addItems(species_names)
-        selected_index = self.species.findText(selected_species)
-        self.species.setCurrentIndex(max(0, selected_index))
+        for name in names:
+            self.species.addItem(name, name)
+        self.species.setCurrentIndex(max(0, self.species.findData(selected_species)))
         self.species.blockSignals(False)
         self._update_combo_tooltips(self.species)
 
         for row, detection in enumerate(detections):
-            score = "—" if detection.score is None else f"{detection.score:.3f}"
-            values = (
-                detection.species_name,
-                score,
-                detection.recording_name,
-                detection.recorded_at[:10] if detection.recorded_at else "—",
-                detection_time_of_day(
-                    detection.recorded_at,
-                    detection.recording_name,
-                    detection.start_ms,
-                )
-                or "—",
-                self._location(detection),
-                self._time_range(detection.start_ms, detection.end_ms),
-                (
-                    self.tr("Skipped")
-                    if queue_states.get(detection.detection_id) == "skipped"
-                    else (
-                        self._verdict_text(detection.review_verdict)
-                        if detection.review_verdict is not None
-                        else self.tr("Unreviewed")
-                    )
-                ),
-            )
-            for column, value in enumerate(values):
-                item = (
-                    RecordingTableWidgetItem(value, detection.start_ms)
-                    if column == 2
-                    else QTableWidgetItem(value)
-                )
+            skipped = detection.detection_id in skipped_ids
+            for column, value in enumerate(self._detection_values(detection, skipped)):
+                item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 item.setData(Qt.ItemDataRole.UserRole, detection.detection_id)
                 self.table.setItem(row, column, item)
+            if detection.detection_id == selected_id:
+                self.table.setCurrentCell(row, 0)
         self._size_result_columns()
-        self.table.setSortingEnabled(not preserve_order)
-        if not preserve_order:
-            self.table.sortItems(1, Qt.SortOrder.DescendingOrder)
-        self._apply_filters()
 
-    def update_detection(self, detection: DetectionResult) -> None:
-        """Replace one displayed detection without rebuilding the results table."""
-        for row in range(self.table.rowCount()):
-            if (
-                int(self.table.item(row, 0).data(Qt.ItemDataRole.UserRole))
-                != detection.detection_id
-            ):
-                continue
-            header = self.table.horizontalHeader()
-            sort_column = header.sortIndicatorSection()
-            sort_order = header.sortIndicatorOrder()
-            sorting_enabled = self.table.isSortingEnabled()
-            self.table.setSortingEnabled(False)
-            values = self._detection_values(detection)
-            for column, value in enumerate(values):
-                item = self.table.item(row, column)
-                item.setText(value)
-                item.setToolTip(value)
-                item.setData(Qt.ItemDataRole.UserRole, detection.detection_id)
-                if column == 2:
-                    item.setData(
-                        RecordingTableWidgetItem.PRIMARY_SORT_ROLE,
-                        detection.recording_name,
-                    )
-                    item.setData(
-                        RecordingTableWidgetItem.SECONDARY_SORT_ROLE,
-                        detection.start_ms,
-                    )
-            if self.species.findText(detection.species_name) < 0:
-                self.species.addItem(detection.species_name)
-                self._update_combo_tooltips(self.species)
-            self.table.setSortingEnabled(sorting_enabled)
-            if sorting_enabled:
-                self.table.sortItems(sort_column, sort_order)
-            self._apply_filters()
-            return
+        total = page.total if page is not None else 0
+        count = len(detections)
+        self.count.setText(
+            self.tr("%1–%2 of %n detections", None, total)
+            .replace("%1", str(page.offset + 1))
+            .replace("%2", str(page.offset + count))
+            if count
+            else self.tr("%n detections", None, 0)
+        )
+        self.open_button.setEnabled(bool(count))
+        self.previous_page.setEnabled(bool(count and page.offset > 0))
+        self.next_page.setEnabled(bool(count and page.offset + count < total))
 
-    def _detection_values(self, detection: DetectionResult) -> tuple[str, ...]:
+    def _detection_values(
+        self, detection: DetectionResult, skipped: bool
+    ) -> tuple[str, ...]:
         score = "—" if detection.score is None else f"{detection.score:.3f}"
         return (
             detection.species_name,
@@ -1688,12 +1668,23 @@ class ResultsPage(QWidget):
                 detection.start_ms,
             )
             or "—",
-            self._location(detection),
+            result_location(
+                detection.location_name,
+                detection.region_code,
+                detection.latitude,
+                detection.longitude,
+            ),
             self._time_range(detection.start_ms, detection.end_ms),
             (
-                self._verdict_text(detection.review_verdict)
-                if detection.review_verdict is not None
-                else self.tr("Unreviewed")
+                self.tr("Skipped")
+                if skipped
+                else self.review.itemText(
+                    self.review.findData(
+                        detection.review_verdict.value
+                        if detection.review_verdict is not None
+                        else "unreviewed"
+                    )
+                )
             ),
         )
 
@@ -1707,53 +1698,6 @@ class ResultsPage(QWidget):
 
         return f"{format_time(start_ms)}–{format_time(end_ms)}"
 
-    @staticmethod
-    def _location(detection: DetectionResult) -> str:
-        if detection.location_name:
-            return detection.location_name
-        if detection.region_code:
-            return detection.region_code
-        if detection.latitude is not None and detection.longitude is not None:
-            return f"{detection.latitude:.4f}, {detection.longitude:.4f}"
-        return "—"
-
-    def _verdict_text(self, verdict: ReviewVerdict) -> str:
-        return {
-            ReviewVerdict.CORRECT: self.tr("Correct"),
-            ReviewVerdict.INCORRECT: self.tr("Incorrect"),
-            ReviewVerdict.UNCERTAIN: self.tr("Uncertain"),
-        }[verdict]
-
-    def _apply_filters(self) -> None:
-        query = self.search.text().strip().lower()
-        species = self.species.currentText()
-        state = self.review.currentText()
-        visible = 0
-        for row in range(self.table.rowCount()):
-            values = [self.table.item(row, col).text() for col in range(8)]
-            matches = (
-                (
-                    not query
-                    or query in values[0].lower()
-                    or query in values[2].lower()
-                    or query in values[3].lower()
-                    or query in values[5].lower()
-                )
-                and (species == self.tr("All species") or species == values[0])
-                and (
-                    state == self.tr("All review states")
-                    or state == values[7]
-                    or (
-                        state == self.tr("Reviewed")
-                        and values[7] not in {self.tr("Unreviewed"), self.tr("Skipped")}
-                    )
-                )
-            )
-            self.table.setRowHidden(row, not matches)
-            visible += int(matches)
-        self.count.setText(self.tr("%n detections", None, visible))
-        self.open_button.setEnabled(visible > 0)
-
     def _open_current(self) -> None:
         detection_id = self.selected_or_first_visible_detection_id()
         if detection_id is not None:
@@ -1761,35 +1705,12 @@ class ResultsPage(QWidget):
 
     def selected_or_first_visible_detection_id(self) -> int | None:
         """Return the selected visible detection, or the first visible result."""
+        if not self.table.viewport().isEnabled():
+            return None
         row = self.table.currentRow()
         if row >= 0 and not self.table.isRowHidden(row):
             return int(self.table.item(row, 0).data(Qt.ItemDataRole.UserRole))
         return self.first_visible_detection_id()
-
-    def visible_detection_ids(self) -> list[int]:
-        return [
-            int(self.table.item(row, 0).data(Qt.ItemDataRole.UserRole))
-            for row in range(self.table.rowCount())
-            if not self.table.isRowHidden(row)
-        ]
-
-    def next_visible_detection_id(self, detection_id: int) -> int | None:
-        visible_ids = self.visible_detection_ids()
-        try:
-            current_index = visible_ids.index(detection_id)
-        except ValueError:
-            return None
-        if current_index + 1 >= len(visible_ids):
-            return None
-        return visible_ids[current_index + 1]
-
-    def is_detection_visible(self, detection_id: int) -> bool:
-        return any(
-            not self.table.isRowHidden(row)
-            and int(self.table.item(row, 0).data(Qt.ItemDataRole.UserRole))
-            == detection_id
-            for row in range(self.table.rowCount())
-        )
 
     def first_visible_detection_id(self, *, excluding: int | None = None) -> int | None:
         for row in range(self.table.rowCount()):
@@ -3546,7 +3467,17 @@ class MainWindow(QMainWindow):
         self._class_catalog = class_catalog
         self._page_help_dialog: PageHelpDialog | None = None
         self._review_history: list[int] = []
-        self._review_sequence: list[int] = []
+        self._review_position: ReviewPosition | None = None
+        self._review_task: QueryTask | None = None
+        self._page_task: QueryTask | None = None
+        self._queue_species_task: QueryTask | None = None
+        self._result_page: ResultPage | None = None
+        self._results_dirty = False
+        self._results_loader = ResultsLoader(self)
+        self._results_filter_timer = QTimer(self)
+        self._results_filter_timer.setSingleShot(True)
+        self._results_filter_timer.setInterval(150)
+        self._results_filter_timer.timeout.connect(self._request_results_page)
 
         root = QWidget()
         root.setObjectName("appRoot")
@@ -3585,6 +3516,8 @@ class MainWindow(QMainWindow):
         self.welcome.open_requested.connect(self._open_project)
         self.welcome.recent_open_requested.connect(self._open_project_path)
         self.results_page.review_requested.connect(self._start_review)
+        self.results_page.filters_changed.connect(self._results_filters_changed)
+        self.results_page.page_requested.connect(self._change_results_page)
         self.results_page.run_changed.connect(self._results_run_changed)
         self.results_page.queue_changed.connect(self._results_queue_changed)
         self.results_page.review_order_changed.connect(
@@ -3885,9 +3818,10 @@ class MainWindow(QMainWindow):
                     "<p><b>Analysis run</b> selects the inference results to display. "
                     "<b>Review queue</b> selects a saved subset created for a particular "
                     "review purpose. Search, species, and review-state filters narrow the "
-                    "visible table.</p>"
-                    "<p>Click a table heading to sort visible rows. Table sorting changes "
-                    "only the display. <b>Review order</b> controls which pending queue "
+                    "full result set. Use <b>Previous page</b> and <b>Next page</b> "
+                    "to browse the matches.</p>"
+                    "<p>Click a table heading to sort all matching detections in a run. "
+                    "Table sorting changes only the display. <b>Review order</b> controls which pending queue "
                     "member is presented next without changing queue membership.</p>"
                     "<h3>Review queues</h3>"
                     "<p>A queue is a saved, reproducible sample of one species from one "
@@ -4105,6 +4039,7 @@ class MainWindow(QMainWindow):
 
     def _activate_project(self, name: str, *, database: ProjectDatabase) -> None:
         self._clear_review()
+        self._reset_results_page()
         self._project_open = True
         self.close_project_action.setEnabled(True)
         self._database = database
@@ -4430,7 +4365,7 @@ class MainWindow(QMainWindow):
         self.analysis_page.configure_runs([])
         self.results_page.configure_runs([])
         self.results_page.configure_queues([])
-        self.results_page.set_detections([])
+        self._reset_results_page()
         self.reports_page.configure_runs([])
         self.reports_page.set_summary(ReportSummary(0, 0, 0, 0, 0, 0, 0, ()))
         self.reports_page.set_processing_summary([])
@@ -4465,6 +4400,9 @@ class MainWindow(QMainWindow):
         )
 
     def _review_results_selection(self) -> None:
+        if self._results_dirty or not self.results_page.table.viewport().isEnabled():
+            self._show_page(3)
+            return
         detection_id = self.results_page.selected_or_first_visible_detection_id()
         if detection_id is None:
             self._clear_review()
@@ -4476,7 +4414,11 @@ class MainWindow(QMainWindow):
         if index == 5:
             self._load_reports()
         if index != 4:
+            if self._review_task is not None:
+                self._clear_review()
             self.review_page._stop_playback()
+        if index == 3 and self._results_dirty:
+            self._refresh_results_page()
         self.pages.setCurrentIndex(index)
         if index > 0:
             self.nav_buttons[index - 1].setChecked(True)
@@ -4489,7 +4431,7 @@ class MainWindow(QMainWindow):
         if self._database is None:
             self.results_page.configure_runs([])
             self.results_page.configure_queues([])
-            self.results_page.set_detections([])
+            self._reset_results_page()
             return
         runs = self._database.analysis.list_runs()
         self.results_page.configure_runs(runs)
@@ -4649,9 +4591,7 @@ class MainWindow(QMainWindow):
         runs = self._database.analysis.list_runs()
         if self._run_management_dialog is not None:
             self._run_management_dialog.configure_runs(runs)
-        self._review_history.clear()
-        self._review_sequence.clear()
-        self.review_page.set_previous_enabled(False)
+        self._clear_review()
         self._load_results()
         self.reports_page.configure_runs(runs)
         self.analysis_page.configure_runs(self._database.analysis.list_runs())
@@ -4677,7 +4617,9 @@ class MainWindow(QMainWindow):
     def _results_queue_changed(self, queue_id: object = None) -> None:
         logger.info("Review queue selection changed: queue_id=%s", queue_id)
         if queue_id is not None:
+            self.results_page.review.blockSignals(True)
             self.results_page.select_unreviewed()
+            self.results_page.review.blockSignals(False)
         self._load_queue_results(queue_id)
 
     def _results_review_order_changed(self, queue_id: int, review_order: str) -> None:
@@ -4706,14 +4648,102 @@ class MainWindow(QMainWindow):
             )
         self._load_queue_results(queue_id)
 
-    def _load_detection_results(self, run_id: object = None) -> None:
-        if self._database is None:
-            self.results_page.set_detections([])
+    def _load_detection_results(self, _run_id: object = None) -> None:
+        self._clear_review()
+        self._request_results_page()
+
+    def _reset_results_page(self) -> None:
+        self._results_filter_timer.stop()
+        if self._page_task is not None:
+            self._page_task.cancel.set()
+            self._page_task = None
+        if self._queue_species_task is not None:
+            self._queue_species_task.cancel.set()
+            self._queue_species_task = None
+            self.results_page.create_queue_button.setEnabled(True)
+        self._result_page = None
+        self._results_dirty = False
+        self.results_page.show_results(None)
+
+    def _results_filters_changed(self) -> None:
+        self._clear_review()
+        if self._page_task is not None:
+            self._page_task.cancel.set()
+        self._result_page = None
+        if self._database is not None:
+            self.results_page.set_loading()
+            self._results_filter_timer.start()
+
+    def _change_results_page(self, direction: int) -> None:
+        page = self._result_page
+        if page is None:
             return
-        selected_run_id = int(run_id) if run_id is not None else None
-        self.results_page.set_detections(
-            self._database.detections.list_results(selected_run_id)
+        backwards = direction < 0
+        anchor = page.first_key if backwards else page.last_key
+        if anchor is not None:
+            self._request_results_page(
+                offset=max(0, page.offset + direction * RESULTS_PAGE_SIZE),
+                anchor=anchor,
+                backwards=backwards,
+                previous=page,
+            )
+
+    def _request_results_page(
+        self,
+        *,
+        offset: int = 0,
+        anchor: SortKey | None = None,
+        backwards: bool = False,
+        previous: ResultPage | None = None,
+    ) -> None:
+        self._results_filter_timer.stop()
+        if self._database is None:
+            self._reset_results_page()
+            return
+        if self._page_task is not None:
+            self._page_task.cancel.set()
+        if self._queue_species_task is not None:
+            self._queue_species_task.cancel.set()
+            self._queue_species_task = None
+            self.results_page.create_queue_button.setEnabled(True)
+        path = self._database.path
+        query = self.results_page.result_query()
+        self._results_dirty = False
+        selected_id = self.results_page.selected_or_first_visible_detection_id()
+        self.results_page.set_loading()
+        self._page_task = self._results_loader.submit(
+            lambda _, cancel: fetch_page(
+                path,
+                query,
+                RESULTS_PAGE_SIZE,
+                offset,
+                cancel,
+                anchor=anchor,
+                backwards=backwards,
+                previous=previous,
+            ),
+            lambda page: self._results_page_ready(page, selected_id),
+            self._results_page_failed,
         )
+
+    def _results_page_ready(self, page: ResultPage, selected_id: int | None) -> None:
+        self._page_task = None
+        self._result_page = page
+        self.results_page.show_results(page, selected_id)
+
+    def _results_page_failed(self, message: str) -> None:
+        self._page_task = None
+        self._result_page = None
+        self.results_page.show_results(None)
+        self.results_page.count.setText(
+            self.tr("Could not load detections: %1").replace("%1", message)
+        )
+
+    def _refresh_results_page(self) -> None:
+        assert self._database is not None
+        self.results_page.configure_queues(self._database.review_queues.list_queues())
+        offset = self._result_page.offset if self._result_page else 0
+        self._request_results_page(offset=offset)
 
     def _load_queue_results(
         self,
@@ -4733,21 +4763,15 @@ class MainWindow(QMainWindow):
             None,
         )
         if queue is None:
-            self.results_page.set_detections([])
+            self._reset_results_page()
             return
         run_index = self.results_page.run.findData(queue.analysis_run_id)
         if run_index >= 0:
             self.results_page.run.blockSignals(True)
             self.results_page.run.setCurrentIndex(run_index)
             self.results_page.run.blockSignals(False)
-        detections, queue_states = self._database.detections.list_queue_results(
-            selected_queue_id
-        )
-        self.results_page.set_detections(
-            detections,
-            preserve_order=True,
-            queue_states=queue_states,
-        )
+        self._clear_review()
+        self._request_results_page()
 
     def _create_review_queue(self) -> None:
         if self._database is None:
@@ -4760,9 +4784,27 @@ class MainWindow(QMainWindow):
                 self.tr("Select one analysis run before creating a review queue."),
             )
             return
-        detected_names = {
-            item.species_name for item in self._database.detections.list_results(run_id)
-        }
+        if self._queue_species_task is not None:
+            return
+        path = self._database.path
+        self.results_page.create_queue_button.setEnabled(False)
+        self._queue_species_task = self._results_loader.submit(
+            lambda _, cancel: detected_species(path, run_id, cancel),
+            lambda names: self._show_create_review_queue(run_id, names),
+            self._create_review_queue_failed,
+        )
+
+    def _create_review_queue_failed(self, message: str) -> None:
+        self._queue_species_task = None
+        self.results_page.create_queue_button.setEnabled(True)
+        QMessageBox.critical(self, self.tr("Could not load detected species"), message)
+
+    def _show_create_review_queue(self, run_id: int, names: tuple[str, ...]) -> None:
+        self._queue_species_task = None
+        self.results_page.create_queue_button.setEnabled(True)
+        if self._database is None or self.results_page.current_run_id() != run_id:
+            return
+        detected_names = set(names)
         species = [
             item
             for item in self._database.species.list()
@@ -4875,9 +4917,7 @@ class MainWindow(QMainWindow):
                 self, self.tr("Could not delete review queue"), str(error)
             )
             return
-        self._review_history.clear()
-        self._review_sequence.clear()
-        self.review_page.set_previous_enabled(False)
+        self._clear_review()
         self._load_results(
             selected_run_id=self.results_page.current_run_id(),
             selected_queue_id=None,
@@ -5067,18 +5107,55 @@ class MainWindow(QMainWindow):
         self.reports_page.set_label_export_busy(False)
 
     def _clear_review(self) -> None:
+        if self._review_task is not None:
+            self._review_task.cancel.set()
+        if self._review_task is not None or self._review_position is not None:
+            self._results_loader.submit(
+                lambda seq, _: seq.close(), lambda _: None, logger.error
+            )
+        self._review_task = None
         self._review_history.clear()
-        self._review_sequence.clear()
+        self._review_position = None
+        self.review_page.setEnabled(True)
         self.review_page.clear_detection()
 
     def _start_review(self, detection_id: int) -> None:
-        """Start a new review navigation history from a Results selection."""
-        self._review_history.clear()
-        self._review_sequence.clear()
-        self._review_sequence = self.results_page.visible_detection_ids()
-        self._open_review(detection_id)
+        if self._database is None:
+            return
+        self._clear_review()
+        path = self._database.path
+        query = self.results_page.result_query()
+        self.review_page.position.setText(self.tr("Preparing review…"))
+        self._show_page(4)
+        self._request_review(
+            lambda seq, cancel: seq.start(path, query, detection_id, cancel)
+        )
 
-    def _open_review(self, detection_id: int, *, record_history: bool = True) -> None:
+    def _request_review(self, operation, *, record_history: bool = True) -> None:
+        self.review_page.setEnabled(False)
+        self._review_task = self._results_loader.submit(
+            operation,
+            lambda position: self._review_ready(position, record_history),
+            self._review_failed,
+        )
+
+    def _review_failed(self, message: str) -> None:
+        self._clear_review()
+        self._show_page(3)
+        QMessageBox.warning(self, self.tr("Could not load review"), message)
+
+    def _review_ready(self, position: ReviewPosition | None, record_history: bool) -> None:
+        if position is None:
+            self._clear_review()
+            self._show_page(3)
+            return
+        self._review_task = None
+        self.review_page.setEnabled(True)
+        self._review_position = position
+        self._open_review(position, record_history=record_history)
+
+    def _open_review(self, position: ReviewPosition, *, record_history: bool) -> None:
+        detection_id = position.detection_id
         logger.info("Opening review: detection_id=%d", detection_id)
         if self._database is None:
             return
@@ -5116,44 +5193,30 @@ class MainWindow(QMainWindow):
         ):
             self._review_history.append(detection_id)
         self.review_page.set_previous_enabled(len(self._review_history) > 1)
-        if not self._review_sequence:
-            self._review_sequence = self.results_page.visible_detection_ids()
-        if detection_id not in self._review_sequence:
-            self._review_sequence.append(detection_id)
         self.review_page.set_navigation_position(
-            self._review_sequence.index(detection_id) + 1,
-            len(self._review_sequence),
-            self._next_review_detection_id(detection_id) is not None,
+            position.ordinal, position.total, position.next_id is not None
         )
         self._show_page(4)
 
-    def _next_review_detection_id(self, detection_id: int) -> int | None:
-        if detection_id not in self._review_sequence:
-            return self.results_page.next_visible_detection_id(detection_id)
-        visible = set(self.results_page.visible_detection_ids())
-        index = self._review_sequence.index(detection_id)
-        return next(
-            (item for item in self._review_sequence[index + 1:] if item in visible),
-            None,
-        )
-
     def _next_without_saving(self) -> None:
-        detection_id = self.review_page._detection_id
-        if detection_id is None:
+        if self._review_position is None or self._review_task is not None:
             return
-        next_id = self._next_review_detection_id(detection_id)
-        if next_id is not None:
-            self._open_review(next_id)
-        else:
+        next_id = self._review_position.next_id
+        if next_id is None:
             self._clear_review()
             self._show_page(3)
+        else:
+            detection_id = self._review_position.detection_id
+            self._request_review(lambda seq, cancel: seq.advance(detection_id, cancel))
 
     def _open_previous_review(self) -> None:
-        """Return to the preceding detection in the current review history."""
-        if len(self._review_history) <= 1:
+        if len(self._review_history) <= 1 or self._review_task is not None:
             return
         self._review_history.pop()
-        self._open_review(self._review_history[-1], record_history=False)
+        previous_id = self._review_history[-1]
+        self._request_review(
+            lambda seq, cancel: seq.position(previous_id, cancel), record_history=False
+        )
 
     def _apply_detection_bounds(
         self,
@@ -5175,11 +5238,8 @@ class MainWindow(QMainWindow):
                 frequency_bounds=(low_frequency_hz, high_frequency_hz),
                 notes="Detection bounds adjusted during review.",
             )
-            self._load_results(
-                selected_run_id=self.results_page.current_run_id(),
-                selected_queue_id=self.results_page.current_queue_id(),
-            )
-            self._open_review(detection_id)
+            self._results_dirty = True
+            self._request_review(lambda seq, cancel: seq.position(detection_id, cancel))
         except (LookupError, ValueError, sqlite3.DatabaseError) as error:
             QMessageBox.critical(
                 self, self.tr("Could not apply detection bounds"), str(error)
@@ -5242,10 +5302,6 @@ class MainWindow(QMainWindow):
                 ),
             )
             return
-        selected_queue_id = self.results_page.current_queue_id()
-        next_detection_id = None
-        if advance:
-            next_detection_id = self._next_review_detection_id(detection_id)
         try:
             target_species_id = original_species.id
             revision_notes = (
@@ -5269,28 +5325,11 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, self.tr("Could not save review"), str(error))
             return
 
-        if selected_queue_id is None:
-            self.results_page.update_detection(
-                self._database.detections.get_result(detection_id)
-            )
-            self.results_page.configure_queues(
-                self._database.review_queues.list_queues()
-            )
-            self.results_page.select_queue(None)
+        self._results_dirty = True
+        if advance:
+            self._request_review(lambda seq, cancel: seq.advance(detection_id, cancel))
         else:
-            self._load_results(
-                selected_run_id=self.results_page.current_run_id(),
-                selected_queue_id=selected_queue_id,
-            )
-            if (
-                advance
-                and next_detection_id is not None
-                and not self.results_page.is_detection_visible(next_detection_id)
-            ):
-                next_detection_id = self._next_review_detection_id(detection_id)
-        if advance and next_detection_id is not None:
-            self._open_review(next_detection_id)
-        else:
+            self._clear_review()
             self._show_page(3)
 
     def closeEvent(self, event) -> None:  # type: ignore[no-untyped-def]
@@ -5325,6 +5364,8 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+        self._results_filter_timer.stop()
+        self._results_loader.shutdown()
         self.review_page.spectrogram.shutdown()
         self.review_page.cleanup_playback_file()
         event.accept()
