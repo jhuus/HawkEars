@@ -1239,6 +1239,7 @@ class ResultsPage(QWidget):
     queue_changed = Signal(object)
     create_queue_requested = Signal()
     delete_queue_requested = Signal(int)
+    clear_reviews_requested = Signal()
     review_order_changed = Signal(int, str)
     confirmation_changed = Signal(int, bool)
     help_requested = Signal(str)
@@ -1265,7 +1266,13 @@ class ResultsPage(QWidget):
         self.run = QComboBox()
         self._run_selection_initialized = False
         self.run.currentIndexChanged.connect(self._run_selected)
-        sources.addWidget(self.run, 0, 1)
+        run_sources = QHBoxLayout()
+        run_sources.addWidget(self.run, 1)
+        self.clear_reviews_button = QPushButton(self.tr("Clear reviews..."))
+        self.clear_reviews_button.setEnabled(False)
+        self.clear_reviews_button.clicked.connect(self.clear_reviews_requested)
+        run_sources.addWidget(self.clear_reviews_button)
+        sources.addLayout(run_sources, 0, 1)
         outer.addLayout(sources)
         queue_sources = QHBoxLayout()
         sources.addWidget(QLabel(self.tr("Review queue")), 1, 0)
@@ -1478,9 +1485,11 @@ class ResultsPage(QWidget):
         self.run.setCurrentIndex(max(0, selected))
         self.run.blockSignals(False)
         self._update_combo_tooltips(self.run)
+        self.clear_reviews_button.setEnabled(self.current_run_id() is not None)
 
     def _run_selected(self) -> None:
         run_id = self.current_run_id()
+        self.clear_reviews_button.setEnabled(run_id is not None)
         self.run_changed.emit(run_id)
 
     def current_run_id(self) -> int | None:
@@ -3564,6 +3573,7 @@ class MainWindow(QMainWindow):
         )
         self.results_page.create_queue_requested.connect(self._create_review_queue)
         self.results_page.delete_queue_requested.connect(self._delete_review_queue)
+        self.results_page.clear_reviews_requested.connect(self._clear_run_reviews)
         self.reports_page.run_changed.connect(self._load_report_summary)
         self.reports_page.validated_report_changed.connect(self._load_validated_report)
         self.reports_page.review_export_requested.connect(
@@ -4812,6 +4822,7 @@ class MainWindow(QMainWindow):
             self.results_page.run.blockSignals(True)
             self.results_page.run.setCurrentIndex(run_index)
             self.results_page.run.blockSignals(False)
+            self.results_page.clear_reviews_button.setEnabled(True)
         self._clear_review()
         self._request_results_page()
 
@@ -4984,6 +4995,63 @@ class MainWindow(QMainWindow):
                 break
             targets = [target for target, _ in failures]
         return next(iter(created.values()), None)
+
+    def _clear_run_reviews(self) -> None:
+        database = self._database
+        run_id = self.results_page.current_run_id()
+        if database is None or run_id is None:
+            return
+        if self._project_task_running():
+            self._show_project_busy_message()
+            return
+
+        confirmation = QMessageBox(self)
+        confirmation.setIcon(QMessageBox.Icon.Warning)
+        confirmation.setWindowTitle(self.tr("Clear reviews"))
+        confirmation.setText(self.tr("Are you sure?"))
+        confirmation.setInformativeText(
+            self.tr(
+                "Clear all review decisions and review notes for this analysis run? "
+                "This affects every review queue in the run."
+            )
+        )
+        clear_button = confirmation.addButton(
+            self.tr("Clear reviews"), QMessageBox.ButtonRole.DestructiveRole
+        )
+        cancel_button = confirmation.addButton(QMessageBox.StandardButton.Cancel)
+        confirmation.setDefaultButton(cancel_button)
+        confirmation.exec()
+        if confirmation.clickedButton() is not clear_button:
+            return
+
+        progress = QProgressDialog(self)
+        progress.setWindowTitle(self.tr("Clear reviews"))
+        progress.setLabelText(self.tr("Clearing reviews…"))
+        progress.setCancelButton(None)
+        progress.setRange(0, 0)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        progress.show()
+
+        def completed(_result: object) -> None:
+            progress.deleteLater()
+            self._clear_review()
+            self.results_page.review.blockSignals(True)
+            self.results_page.select_unreviewed()
+            self.results_page.review.blockSignals(False)
+            self.results_page.configure_queues(database.review_queues.list_queues())
+            self._request_results_page()
+
+        def failed(message: str) -> None:
+            progress.hide()
+            progress.deleteLater()
+            QMessageBox.critical(self, self.tr("Could not clear reviews"), message)
+
+        self._results_loader.submit(
+            lambda _, _cancel: database.detections.clear_run_reviews(run_id),
+            completed,
+            failed,
+        )
 
     def _delete_review_queue(self, queue_id: int) -> None:
         """Confirm and delete a queue while preserving detections and reviews."""

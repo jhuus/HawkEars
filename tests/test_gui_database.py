@@ -2068,3 +2068,61 @@ def test_general_queue_does_not_auto_skip_after_correct_review(tmp_path: Path):
         detection_ids[0]: "reviewed",
         detection_ids[1]: "pending",
     }
+
+
+def test_clear_run_reviews_resets_queue_states_and_preserves_other_runs(tmp_path: Path):
+    database = create_project(tmp_path)
+    species = database.species.add("Common Nighthawk")
+    recording = database.recordings.add(tmp_path / "site.mp3")
+
+    def create_reviewed_queue() -> tuple[int, int]:
+        run_id = database.analysis.create_run(
+            "2.3.0",
+            {"min_score": 0.6},
+            species_ids=[species.id],
+            recording_ids=[recording.id],
+            recording_metadata={recording.id: {"location_name": "Site A"}},
+        )
+        item_id = database.analysis.item_ids(run_id)[recording.id]
+        database.detections.create_inferred_many(
+            [
+                (recording.id, item_id, species.id, 0, 2_000, 0.9),
+                (recording.id, item_id, species.id, 10_000, 12_000, 0.8),
+            ]
+        )
+        queue_id = database.review_queues.create(
+            "Presence by location",
+            run_id,
+            species.id,
+            min_score=0.6,
+            max_per_recording=10,
+            min_spacing_ms=0,
+            ordering="location_max_score",
+        )
+        first, second = database.review_queues.detection_ids(queue_id)
+        database.detections.set_review(first, ReviewVerdict.CORRECT, notes="Confirmed")
+        database.review_queues.recalculate_for_detection(first)
+        assert database.review_queues.item_states(queue_id) == {
+            first: "reviewed",
+            second: "skipped",
+        }
+        return run_id, queue_id
+
+    run_id, queue_id = create_reviewed_queue()
+    _, other_queue_id = create_reviewed_queue()
+    detection_ids = database.review_queues.detection_ids(queue_id)
+    other_states = database.review_queues.item_states(other_queue_id)
+
+    database.detections.clear_run_reviews(run_id)
+    database.detections.clear_run_reviews(run_id)
+
+    assert database.review_queues.detection_ids(queue_id) == detection_ids
+    assert database.review_queues.item_states(queue_id) == dict.fromkeys(
+        detection_ids, "pending"
+    )
+    assert database.review_queues.item_states(other_queue_id) == other_states
+    with closing(connect(database.path, readonly=True)) as connection:
+        reviews = connection.execute("SELECT detection_id, notes FROM review").fetchall()
+        assert [tuple(row) for row in reviews] == [
+            (database.review_queues.detection_ids(other_queue_id)[0], "Confirmed")
+        ]

@@ -1403,6 +1403,31 @@ class DetectionRepository:
                 "DELETE FROM review WHERE detection_id = ?", (detection_id,)
             )
 
+    def clear_run_reviews(self, run_id: int) -> None:
+        """Clear a run's verdicts and reset its queue items in one transaction."""
+        with transaction(self.database_path) as connection:
+            connection.execute(
+                """
+                DELETE FROM review WHERE detection_id IN (
+                    SELECT detection.id
+                    FROM detection
+                    JOIN analysis_item ON analysis_item.id = detection.analysis_item_id
+                    WHERE analysis_item.analysis_run_id = ?
+                )
+                """,
+                (run_id,),
+            )
+            connection.execute(
+                """
+                UPDATE review_queue_item
+                SET state = 'pending', skipped_by_detection_id = NULL
+                WHERE review_queue_id IN (
+                    SELECT id FROM review_queue WHERE analysis_run_id = ?
+                ) AND (state != 'pending' OR skipped_by_detection_id IS NOT NULL)
+                """,
+                (run_id,),
+            )
+
     def add_additional_species(
         self, detection_id: int, species_id: int, *, notes: str = ""
     ) -> None:
