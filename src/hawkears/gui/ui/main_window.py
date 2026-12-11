@@ -1616,7 +1616,11 @@ class ResultsPage(QWidget):
         self.table.setCurrentCell(-1, -1)
         detections = page.detections if page is not None else ()
         skipped_ids = page.skipped if page is not None else set()
+        offset = page.offset if page is not None else 0
         self.table.setRowCount(len(detections))
+        self.table.setVerticalHeaderLabels(
+            [str(offset + row + 1) for row in range(len(detections))]
+        )
         self.table.viewport().setEnabled(True)
         selected_species = self.species.currentData()
         names = page.species if page is not None else ()
@@ -1644,14 +1648,14 @@ class ResultsPage(QWidget):
         count = len(detections)
         self.count.setText(
             self.tr("%1–%2 of %n detections", None, total)
-            .replace("%1", str(page.offset + 1))
-            .replace("%2", str(page.offset + count))
+            .replace("%1", str(offset + 1))
+            .replace("%2", str(offset + count))
             if count
             else self.tr("%n detections", None, 0)
         )
         self.open_button.setEnabled(bool(count))
-        self.previous_page.setEnabled(bool(count and page.offset > 0))
-        self.next_page.setEnabled(bool(count and page.offset + count < total))
+        self.previous_page.setEnabled(bool(count and offset > 0))
+        self.next_page.setEnabled(bool(count and offset + count < total))
 
     def _detection_values(
         self, detection: DetectionResult, skipped: bool

@@ -474,19 +474,31 @@ def test_results_filter_and_sort_apply_to_the_entire_run(tmp_path, monkeypatch):
     try:
         window._activate_project("Paging", database=database)
         page = window.results_page
+
+        def row_numbers():
+            return [
+                page.table.verticalHeaderItem(row).text()
+                for row in range(page.table.rowCount())
+            ]
+
         wait_for(lambda: page.next_page.isEnabled())
         assert displayed_ids(window) == detections[:2]
+        assert row_numbers() == ["1", "2"]
         page.next_page.click()
         wait_for(lambda: displayed_ids(window) == detections[2:4])
+        assert row_numbers() == ["3", "4"]
         page.next_page.click()
         wait_for(lambda: not page.next_page.isEnabled() and page.previous_page.isEnabled())
         assert displayed_ids(window) == detections[4:]
+        assert row_numbers() == ["5"]
         page.previous_page.click()
         wait_for(lambda: displayed_ids(window) == detections[2:4])
+        assert row_numbers() == ["3", "4"]
 
         page.search.setText("2014-06")
         wait_for(lambda: page.open_button.isEnabled())
         assert displayed_ids(window) == [detections[1], detections[3]]
+        assert row_numbers() == ["1", "2"]
         assert page.count.text() == "1–2 of 2 detections"
         assert not page.previous_page.isEnabled()
 
