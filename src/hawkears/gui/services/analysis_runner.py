@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 import threading
 import traceback
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -38,6 +38,7 @@ class AnalysisRunner(QObject):
         data_root: Path | None = None,
         *,
         resume_run_id: int | None = None,
+        pause_callback: Callable[[], bool] | None = None,
     ) -> None:
         super().__init__()
         self.database_path = database_path
@@ -47,6 +48,7 @@ class AnalysisRunner(QObject):
         self.settings = dict(settings)
         self.data_root = data_root
         self.resume_run_id = resume_run_id
+        self._pause_callback = pause_callback
         self.run_id: int | None = None
         self._cancel_requested = threading.Event()
         self._completed_paths: set[Path] = set()
@@ -201,6 +203,7 @@ class AnalysisRunner(QObject):
                 progress_callback=self._report_progress,
                 recording_callback=self._checkpoint_recording,
                 cancellation_callback=self._cancel_requested.is_set,
+                pause_callback=self._pause_callback,
                 recording_paths=paths,
                 occurrence_metadata=occurrence_metadata,
                 include_names=[

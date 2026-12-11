@@ -119,6 +119,7 @@ from hawkears.gui.services.location_catalog import (
     LocationCatalogError,
 )
 from hawkears.gui.services.analysis_runner import AnalysisRunner
+from hawkears.gui.ui.temperature_panel import TemperaturePanel
 from hawkears.gui.services.analysis_run_delete_runner import AnalysisRunDeleteRunner
 from hawkears.gui.services.import_runner import HawkEarsImportRunner
 from hawkears.gui.services.label_export_runner import LabelExportRunner
@@ -3682,6 +3683,8 @@ class MainWindow(QMainWindow):
         self.available_memory_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         memory_layout.addWidget(self.available_memory_label, 2, 1)
         layout.addWidget(memory_card)
+        self._temperature_panel = TemperaturePanel(util.get_device())
+        layout.addWidget(self._temperature_panel)
         layout.addSpacing(10)
         self.version_label = QLabel(self.tr("Version %1").replace("%1", __version__))
         self.version_label.setObjectName("brandSubtle")
@@ -4218,6 +4221,7 @@ class MainWindow(QMainWindow):
             species,
             self.analysis_page.current_settings(),
             self._application_paths.data_root,
+            pause_callback=self._temperature_panel.pause_requested,
         )
         self._launch_analysis_runner(runner)
 
@@ -4239,10 +4243,12 @@ class MainWindow(QMainWindow):
             self.analysis_page.current_settings(),
             self._application_paths.data_root,
             resume_run_id=run_id,
+            pause_callback=self._temperature_panel.pause_requested,
         )
         self._launch_analysis_runner(runner)
 
     def _launch_analysis_runner(self, runner: AnalysisRunner) -> None:
+        self._temperature_panel.begin_analysis()
         thread = QThread(self)
         runner.moveToThread(thread)
         thread.started.connect(runner.run)
@@ -4346,6 +4352,7 @@ class MainWindow(QMainWindow):
             self._analysis_thread.deleteLater()
         self._analysis_thread = None
         self._analysis_runner = None
+        self._temperature_panel.end_analysis()
 
     def _edit_species(self) -> None:
         if self._database is None:
@@ -5458,4 +5465,5 @@ class MainWindow(QMainWindow):
         self._results_loader.shutdown()
         self.review_page.spectrogram.shutdown()
         self.review_page.cleanup_playback_file()
+        self._temperature_panel.shutdown()
         event.accept()

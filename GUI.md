@@ -53,6 +53,26 @@ Location and date information enables geographic occurrence filtering and locati
 
 If you click **Cancel** during an analysis run, recordings already in progress will finish and their detections will be saved, but no additional recordings will be started.
 
+The sidebar shows CPU and GPU temperatures below memory usage. You can enable
+either temperature limit before starting or resuming analysis. If either limit
+is reached, HawkEars finishes active recordings and waits to start new ones.
+Analysis resumes when every component with an enabled limit has cooled to at
+least 5 °C below its limit. If a monitored sensor stops reporting during a run,
+HawkEars waits for readings to return. You can cancel the run or choose
+**Disable missing limits** to continue with the remaining limits.
+
+Each limit is available only when its sensor is readable. Linux uses CPU
+temperature sensors exposed by the kernel. On Windows, CPU readings require
+[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+to be running with its web server listening locally at `127.0.0.1:8085`.
+On Apple Silicon,
+CPU and MPS GPU readings require [macmon](https://github.com/vladkens/macmon).
+Intel Macs can use [osx-cpu-temp](https://github.com/lavoiesl/osx-cpu-temp)
+for CPU readings.
+CUDA GPU readings use the NVIDIA driver's `nvidia-smi` utility. HawkEars
+detects these providers automatically when present. Limits are off when
+HawkEars starts and can be set for the current application session.
+
 You can also import Audacity or CSV output created by the HawkEars command-line interface using **Import analysis results**.
 
 ![](images/GUI-AnalyzePage.png)

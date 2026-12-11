@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 import importlib
 import logging
@@ -860,6 +860,7 @@ class Analyzer:
         recording_paths_override: Optional[Sequence[Path]] = None,
         occurrence_metadata: Optional[Mapping[str, Mapping[str, object]]] = None,
         skip_unreadable: bool = False,
+        pause_callback: Optional[Callable[[], bool]] = None,
     ) -> AnalysisResult | None:
         """
         Run inference.
@@ -878,6 +879,7 @@ class Analyzer:
         - recording_callback: Called with detections after each recording completes.
         - cancellation_callback: Checked before starting each recording. Returning true
           stops scheduling further work after active recordings finish.
+        - pause_callback: While it returns true, wait before starting the next recording.
         - recording_paths_override: Explicit recordings to process instead of
           discovering them from input_path.
         - occurrence_metadata: Immutable location and date values keyed by recording
@@ -998,6 +1000,20 @@ class Analyzer:
             progress = None
             task_id = None
 
+        stop_workers = threading.Event()
+
+        def stop_before_recording() -> bool:
+            while not stop_workers.is_set():
+                if cancellation_callback is not None and cancellation_callback():
+                    return True
+                if pause_callback is None or not pause_callback():
+                    return False
+                stop_workers.wait(0.25)
+            return True
+
+        boundary_callback = (
+            cancellation_callback if pause_callback is None else stop_before_recording
+        )
         futures = []
         with progress if progress is not None else nullcontext():
             if num_threads == 1:
@@ -1011,7 +1027,7 @@ class Analyzer:
                     task_id,
                     file_sizes,
                     progress_callback,
-                    cancellation_callback,
+                    boundary_callback,
                     skip_unreadable=skip_unreadable,
                 )
             elif num_threads > 1:
@@ -1035,13 +1051,18 @@ class Analyzer:
                                 task_id,
                                 file_sizes,
                                 progress_callback,
-                                cancellation_callback,
+                                boundary_callback,
                                 skip_unreadable=skip_unreadable,
                                 worker_models=worker_models,
                             )
                             for i in range(num_threads)
                         ]
+                        if pause_callback is not None:
+                            # Release workers waiting for cooling if a peer fails.
+                            wait(futures, return_when=FIRST_EXCEPTION)
+                            stop_workers.set()
                     except BaseException as error:
+                        stop_workers.set()
                         if worker_models is not None:
                             worker_models.abort(error)
                         raise

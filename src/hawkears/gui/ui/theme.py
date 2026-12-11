@@ -28,7 +28,7 @@ QMenu::item:selected { background: #f8e6c7; }
 }
 #brand { color: #f8f0e7; font-size: 17pt; font-weight: 700; }
 #brandSubtle { color: #fcbb73; font-size: 8pt; }
-#memoryCard {
+#memoryCard, #temperatureCard {
     background: #68241e;
     border: 1px solid #79352d;
     border-radius: 8px;
@@ -37,6 +37,16 @@ QMenu::item:selected { background: #f8e6c7; }
 #memoryLabel { color: #d9c4bc; font-size: 8pt; }
 #memoryValue { color: #f8f0e7; font-size: 8pt; font-weight: 600; }
 #memoryValue[critical="true"] { color: #ffb3a7; }
+#temperatureCard QCheckBox { color: #f8f0e7; font-size: 8pt; }
+#temperatureCard QCheckBox:disabled { color: #d2aaa0; }
+#temperatureCard QSpinBox, #temperatureCard QPushButton { font-size: 8pt; }
+#temperatureCard QSpinBox { padding: 6px 3px; }
+#temperatureCard QSpinBox QLineEdit {
+    background: transparent;
+    border: none;
+    font-size: 8pt;
+    padding: 0;
+}
 #projectChip {
     background: #220e0d;
     border: 1px solid #79352d;

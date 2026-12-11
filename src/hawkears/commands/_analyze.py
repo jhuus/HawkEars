@@ -102,6 +102,7 @@ def analyze(
     raise_errors: bool = False,
     data_root: Path | str | None = None,
     skip_unreadable: bool = False,
+    pause_callback: Optional[Callable[[], bool]] = None,
 ) -> AnalysisResult | None:
     """
     Run inference on audio recordings to detect and classify sounds.
@@ -150,6 +151,7 @@ def analyze(
       completes. The callback finishes before completion progress is reported.
     - cancellation_callback: Optional callback checked between recordings. Return true
       to stop the analysis after recordings already in progress finish.
+    - pause_callback: Optional callback that delays starting recordings while true.
     - recording_paths: Optional explicit recordings to process instead of discovering
       every supported recording beneath input_path.
     - occurrence_metadata: Optional immutable location and date values keyed by
@@ -357,6 +359,7 @@ def analyze(
             recording_paths_override=recording_paths,
             occurrence_metadata=occurrence_metadata,
             skip_unreadable=skip_unreadable,
+            pause_callback=pause_callback,
         )
 
         if not quiet:
