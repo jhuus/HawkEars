@@ -1,6 +1,8 @@
 """Dialog for creating a reproducible detection review queue."""
 
-from PySide6.QtCore import Qt
+from typing import Any
+
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -9,13 +11,140 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QLineEdit,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from hawkears.gui.database.records import ReviewQueueSummary, Species
+
+
+class ReviewQueueModeDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Create Queue"))
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(self.tr("How many species do you want to review?")))
+        one_species = QRadioButton(self.tr("One species"))
+        one_species.setChecked(True)
+        layout.addWidget(one_species)
+        self.multiple_species = QRadioButton(self.tr("Multiple species"))
+        layout.addWidget(self.multiple_species)
+        description = QLabel(
+            self.tr(
+                "Create a separate queue for each selected species using shared settings."
+            )
+        )
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        layout.addWidget(_continue_buttons(self))
+
+
+def _continue_buttons(dialog: QDialog) -> QDialogButtonBox:
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+    )
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(dialog.tr("Continue"))
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    return buttons
+
+
+class ReviewQueueSpeciesDialog(QDialog):
+    def __init__(self, species: list[Species], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Select species"))
+        self.resize(460, 460)
+        self._species = species
+        layout = QVBoxLayout(self)
+        search = QLineEdit()
+        search.setPlaceholderText(self.tr("Search species"))
+        search.setAccessibleName(self.tr("Search species"))
+        search.textChanged.connect(self._filter)
+        layout.addWidget(search)
+        self._select_all = QPushButton(self.tr("Select all"))
+        self._select_all.clicked.connect(self._select_visible)
+        layout.addWidget(self._select_all)
+        self._list = QListWidget()
+        self._list.setAccessibleName(self.tr("Species"))
+        for item in species:
+            row = QListWidgetItem(item.common_name, self._list)
+            row.setCheckState(Qt.CheckState.Unchecked)
+        self._list.itemChanged.connect(self._update_count)
+        layout.addWidget(self._list)
+        self._count = QLabel()
+        layout.addWidget(self._count)
+        self._buttons = _continue_buttons(self)
+        layout.addWidget(self._buttons)
+        self._update_count()
+
+    def selected_species(self) -> list[Species]:
+        return [
+            item
+            for index, item in enumerate(self._species)
+            if self._list.item(index).checkState() == Qt.CheckState.Checked
+        ]
+
+    def _filter(self, text: str) -> None:
+        query = text.strip().casefold()
+        matches = 0
+        for index, species in enumerate(self._species):
+            visible = any(
+                query in value.casefold()
+                for value in (
+                    species.common_name,
+                    species.scientific_name or "",
+                    species.species_code or "",
+                    species.ebird_code or "",
+                )
+            )
+            self._list.item(index).setHidden(not visible)
+            matches += visible
+        label = (
+            self.tr("Select all matching (%1)").replace("%1", str(matches))
+            if query
+            else self.tr("Select all")
+        )
+        self._select_all.setText(label)
+        self._select_all.setEnabled(matches > 0)
+
+    def _select_visible(self) -> None:
+        with QSignalBlocker(self._list):
+            for index in range(self._list.count()):
+                row = self._list.item(index)
+                if not row.isHidden():
+                    row.setCheckState(Qt.CheckState.Checked)
+        self._update_count()
+
+    def _update_count(self) -> None:
+        count = len(self.selected_species())
+        self._count.setText(self.tr("%1 selected").replace("%1", str(count)))
+        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(count > 0)
+
+
+class ReviewQueueBatchProgress(QDialog):
+    def __init__(self, total: int, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Creating review queues"))
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        layout = QVBoxLayout(self)
+        self.species_label = QLabel()
+        self.species_label.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.species_label)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, total)
+        self.progress.setValue(0)
+        layout.addWidget(self.progress)
+
+    def reject(self) -> None:
+        # Keep the parent modal until the outstanding write has completed.
+        pass
 
 
 class ReviewQueueDialog(QDialog):
@@ -25,10 +154,17 @@ class ReviewQueueDialog(QDialog):
         species: list[Species],
         *,
         minimum_score: float,
+        multiple: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Create review queue"))
+        self._multiple = multiple
+        self._selected_species = species
+        self.setWindowTitle(
+            self.tr("Shared queue settings")
+            if multiple
+            else self.tr("Create review queue")
+        )
         self.setMinimumWidth(430)
 
         layout = QVBoxLayout(self)
@@ -41,7 +177,7 @@ class ReviewQueueDialog(QDialog):
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
 
-        form = QFormLayout()
+        form = self._form = QFormLayout()
         form.addRow(self.tr("Analysis run"), QLabel(run_label))
         self.species = QComboBox()
         for item in species:
@@ -53,6 +189,13 @@ class ReviewQueueDialog(QDialog):
         self.name.setText(self._automatic_name)
         self.species.currentTextChanged.connect(self._species_changed)
         form.addRow(self.tr("Queue name"), self.name)
+        if multiple:
+            form.setRowVisible(self.species, False)
+            form.setRowVisible(self.name, False)
+            explanation.setText(
+                self.tr("Set up one review queue per selected species (%1).")
+                .replace("%1", str(len(species)))
+            )
 
         self.min_score = QDoubleSpinBox()
         self.min_score.setRange(minimum_score, 1)
@@ -154,6 +297,10 @@ class ReviewQueueDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        if multiple:
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+                self.tr("Review")
+            )
         buttons.accepted.connect(self._accept_if_valid)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -217,7 +364,9 @@ class ReviewQueueDialog(QDialog):
             self.name.setText(self._automatic_name)
 
     def _accept_if_valid(self) -> None:
-        if self.name.text().strip() and self.species.currentData() is not None:
+        if self._multiple or (
+            self.name.text().strip() and self.species.currentData() is not None
+        ):
             self.accept()
 
     def _populate_strategies(self) -> None:
@@ -273,10 +422,68 @@ class ReviewQueueDialog(QDialog):
         self.diel_bin_count_label.setEnabled(diel_bins)
         self.max_per_diel_bin_label.setEnabled(diel_bins)
 
-    def values(self) -> dict[str, object]:
+    def queue_targets(self) -> list[tuple[str, int]]:
+        if self._multiple:
+            return [
+                (self._default_name(species.common_name), species.id)
+                for species in self._selected_species
+            ]
+        return [(self.name.text().strip(), int(self.species.currentData()))]
+
+    def confirm_batch(self) -> bool:
+        review = QDialog(self)
+        review.setWindowTitle(self.tr("Review queues to create"))
+        review.resize(480, 520)
+        layout = QVBoxLayout(review)
+        summary = QFormLayout()
+        for field in (
+            self.goal,
+            self.ordering,
+            self.min_score,
+            self.max_per_recording,
+            self.min_spacing,
+            self.confirmation_enabled,
+            self.score_band_width,
+            self.max_per_score_band,
+            self.max_per_location_date,
+            self.random_sample_size,
+            self.random_seed,
+            self.percentile_points,
+            self.diel_bin_count,
+            self.max_per_diel_bin,
+        ):
+            if not field.isEnabled():
+                continue
+            if isinstance(field, QComboBox):
+                value = field.currentText()
+            elif isinstance(field, QCheckBox):
+                value = self.tr("Yes") if field.isChecked() else self.tr("No")
+            else:
+                value = field.text()
+            label = self._form.labelForField(field)
+            summary.addRow(label.text(), QLabel(value))
+        layout.addLayout(summary)
+        queues = QListWidget()
+        queues.setAccessibleName(self.tr("Queues to create"))
+        targets = self.queue_targets()
+        for name, _ in targets:
+            queues.addItem(name)
+        layout.addWidget(queues)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            self.tr("Create 1 queue")
+            if len(targets) == 1
+            else self.tr("Create %1 queues").replace("%1", str(len(targets)))
+        )
+        buttons.accepted.connect(review.accept)
+        buttons.rejected.connect(review.reject)
+        layout.addWidget(buttons)
+        return bool(review.exec())
+
+    def values(self) -> dict[str, Any]:
         return {
-            "name": self.name.text().strip(),
-            "species_id": int(self.species.currentData()),
             "min_score": self.min_score.value(),
             "max_per_recording": self.max_per_recording.value(),
             "min_spacing_ms": round(self.min_spacing.value() * 1000),

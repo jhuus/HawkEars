@@ -2,6 +2,7 @@
 
 # mypy: disable-error-code="arg-type,call-overload,union-attr,assignment,attr-defined"
 
+from collections.abc import Callable
 import csv
 import importlib.util
 from pathlib import Path
@@ -61,6 +62,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QListWidget,
     QLineEdit,
     QMainWindow,
     QMenu,
@@ -130,8 +132,11 @@ from hawkears.gui.ui.location_dialog import LocationDialog, location_summary
 from hawkears.gui.ui.label_export_dialog import LabelExportDialog
 from hawkears.gui.ui.resources import brand_icon, brand_pixmap
 from hawkears.gui.ui.review_queue_dialog import (
+    ReviewQueueBatchProgress,
     ReviewQueueDialog,
     ReviewQueueInfoDialog,
+    ReviewQueueModeDialog,
+    ReviewQueueSpeciesDialog,
 )
 from hawkears.gui.ui.review_export_dialog import ReviewExportDialog
 from hawkears.gui.ui.species_dialog import SpeciesDialog
@@ -4816,11 +4821,17 @@ class MainWindow(QMainWindow):
             return
         if self._queue_species_task is not None:
             return
+        mode = ReviewQueueModeDialog(self)
+        if not mode.exec():
+            return
+        multiple = mode.multiple_species.isChecked()
         path = self._database.path
         self.results_page.create_queue_button.setEnabled(False)
         self._queue_species_task = self._results_loader.submit(
             lambda _, cancel: detected_species(path, run_id, cancel),
-            lambda names: self._show_create_review_queue(run_id, names),
+            lambda names: self._show_create_review_queue(
+                run_id, names, multiple=multiple
+            ),
             self._create_review_queue_failed,
         )
 
@@ -4829,7 +4840,9 @@ class MainWindow(QMainWindow):
         self.results_page.create_queue_button.setEnabled(True)
         QMessageBox.critical(self, self.tr("Could not load detected species"), message)
 
-    def _show_create_review_queue(self, run_id: int, names: tuple[str, ...]) -> None:
+    def _show_create_review_queue(
+        self, run_id: int, names: tuple[str, ...], *, multiple: bool
+    ) -> None:
         self._queue_species_task = None
         self.results_page.create_queue_button.setEnabled(True)
         if self._database is None or self.results_page.current_run_id() != run_id:
@@ -4847,6 +4860,11 @@ class MainWindow(QMainWindow):
                 self.tr("This analysis run has no species detections to queue."),
             )
             return
+        if multiple:
+            picker = ReviewQueueSpeciesDialog(species, self)
+            if not picker.exec():
+                return
+            species = picker.selected_species()
         settings = self._database.analysis.settings(run_id)
         minimum_score = (
             float(settings.get("min_score", 0.6)) if isinstance(settings, dict) else 0.6
@@ -4855,68 +4873,110 @@ class MainWindow(QMainWindow):
             self.results_page.run.currentText(),
             species,
             minimum_score=minimum_score,
+            multiple=multiple,
             parent=self,
         )
-        if not dialog.exec():
+        while dialog.exec():
+            if not multiple or dialog.confirm_batch():
+                break
+        else:
             return
+
+        repository = self._database.review_queues
         values = dialog.values()
-        try:
-            queue_id = self._database.review_queues.create(
-                str(values["name"]),
-                run_id,
-                int(values["species_id"]),
-                min_score=float(values["min_score"]),
-                max_per_recording=int(values["max_per_recording"]),
-                min_spacing_ms=int(values["min_spacing_ms"]),
-                ordering=str(values["ordering"]),  # type: ignore[arg-type]
-                confirmation_enabled=bool(values["confirmation_enabled"]),
-                score_band_width=(
-                    float(values["score_band_width"])
-                    if values["score_band_width"] is not None
-                    else None
-                ),
-                max_per_score_band=(
-                    int(values["max_per_score_band"])
-                    if values["max_per_score_band"] is not None
-                    else None
-                ),
-                max_per_location_date=(
-                    int(values["max_per_location_date"])
-                    if values["max_per_location_date"] is not None
-                    else None
-                ),
-                random_sample_size=(
-                    int(values["random_sample_size"])
-                    if values["random_sample_size"] is not None
-                    else None
-                ),
-                random_seed=(
-                    int(values["random_seed"])
-                    if values["random_seed"] is not None
-                    else None
-                ),
-                percentile_points=(
-                    int(values["percentile_points"])
-                    if values["percentile_points"] is not None
-                    else None
-                ),
-                diel_bin_count=(
-                    int(values["diel_bin_count"])
-                    if values["diel_bin_count"] is not None
-                    else None
-                ),
-                max_per_diel_bin=(
-                    int(values["max_per_diel_bin"])
-                    if values["max_per_diel_bin"] is not None
-                    else None
-                ),
-            )
-        except (ValueError, sqlite3.DatabaseError) as error:
-            QMessageBox.critical(
-                self, self.tr("Could not create review queue"), str(error)
-            )
-            return
+
+        def create(name: str, species_id: int) -> int:
+            return repository.create(name, run_id, species_id, **values)
+
+        targets = dialog.queue_targets()
+        if multiple:
+            queue_id = self._create_review_queue_batch(targets, create)
+            if queue_id is None:
+                return
+        else:
+            try:
+                queue_id = create(*targets[0])
+            except (ValueError, sqlite3.DatabaseError) as error:
+                QMessageBox.critical(
+                    self, self.tr("Could not create review queue"), str(error)
+                )
+                return
         self._load_results(selected_run_id=run_id, selected_queue_id=queue_id)
+
+    def _create_review_queue_batch(
+        self,
+        targets: list[tuple[str, int]],
+        create: Callable[[str, int], int],
+    ) -> int | None:
+        created: dict[tuple[str, int], int] = {}
+        total = len(targets)
+        while targets:
+            failures: list[tuple[tuple[str, int], str]] = []
+            pending = iter(targets)
+            progress = ReviewQueueBatchProgress(len(targets), self)
+
+            def next_queue() -> None:
+                target = next(pending, None)
+                if target is None:
+                    progress.accept()
+                    return
+                name, _ = target
+                progress.species_label.setText(name)
+
+                def completed(queue_id: int) -> None:
+                    created[target] = queue_id
+                    advance()
+
+                def failed(message: str) -> None:
+                    failures.append((target, message))
+                    advance()
+
+                self._results_loader.submit(
+                    lambda _, cancel: create(*target), completed, failed
+                )
+
+            def advance() -> None:
+                progress.progress.setValue(progress.progress.value() + 1)
+                next_queue()
+
+            QTimer.singleShot(0, next_queue)
+            progress.exec()
+
+            summary = QDialog(self)
+            summary.setWindowTitle(self.tr("Review queue results"))
+            summary.resize(520, 400)
+            layout = QVBoxLayout(summary)
+            layout.addWidget(
+                QLabel(
+                    self.tr("Created %1 of %2 queues.")
+                    .replace("%1", str(len(created)))
+                    .replace("%2", str(total))
+                )
+            )
+            results = QListWidget()
+            results.setAccessibleName(self.tr("Queue creation results"))
+            for name, _ in created:
+                results.addItem(self.tr("Created: %1").replace("%1", name))
+            for (name, _), message in failures:
+                results.addItem(
+                    self.tr("Failed: %1 (%2)")
+                    .replace("%1", name)
+                    .replace("%2", message)
+                )
+            results.setWordWrap(True)
+            layout.addWidget(results)
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            buttons.rejected.connect(summary.reject)
+            if failures:
+                retry = buttons.addButton(
+                    self.tr("Retry failed"), QDialogButtonBox.ButtonRole.AcceptRole
+                )
+                retry.clicked.connect(summary.accept)
+            layout.addWidget(buttons)
+            if not summary.exec():
+                break
+            targets = [target for target, _ in failures]
+        return next(iter(created.values()), None)
 
     def _delete_review_queue(self, queue_id: int) -> None:
         """Confirm and delete a queue while preserving detections and reviews."""
