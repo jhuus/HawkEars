@@ -129,7 +129,10 @@ from hawkears.gui.services.spectrogram import (
 from hawkears.gui.ui.location_dialog import LocationDialog, location_summary
 from hawkears.gui.ui.label_export_dialog import LabelExportDialog
 from hawkears.gui.ui.resources import brand_icon, brand_pixmap
-from hawkears.gui.ui.review_queue_dialog import ReviewQueueDialog
+from hawkears.gui.ui.review_queue_dialog import (
+    ReviewQueueDialog,
+    ReviewQueueInfoDialog,
+)
 from hawkears.gui.ui.review_export_dialog import ReviewExportDialog
 from hawkears.gui.ui.species_dialog import SpeciesDialog
 
@@ -1297,6 +1300,14 @@ class ResultsPage(QWidget):
         self.delete_queue_button.setEnabled(False)
         self.delete_queue_button.clicked.connect(self._delete_queue)
         queue_sources.addWidget(self.delete_queue_button)
+        self.queue_info_button = QPushButton(self.tr("Queue info…"))
+        self.queue_info_button.setToolTip(
+            self.tr("Show the saved definition of the selected review queue.")
+        )
+        self.queue_info_button.setEnabled(False)
+        self.queue_info_button.clicked.connect(self._show_queue_info)
+        queue_sources.addWidget(self.queue_info_button)
+        self._queue_summaries: dict[int, ReviewQueueSummary] = {}
         sources.addLayout(queue_sources, 1, 1)
         sources.addLayout(queue_options, 2, 1)
         self._queue_orders: dict[int, str] = {}
@@ -1474,6 +1485,7 @@ class ResultsPage(QWidget):
         current = self.queue.currentData()
         self.queue.blockSignals(True)
         self.queue.clear()
+        self._queue_summaries = {queue.id: queue for queue in queues}
         self._queue_orders = {queue.id: queue.review_order for queue in queues}
         self._queue_confirmation = {
             queue.id: (queue.confirmation_scope, queue.confirmation_enabled)
@@ -1544,9 +1556,23 @@ class ResultsPage(QWidget):
             self.confirmation_toggle.blockSignals(False)
         self.review_order.blockSignals(False)
         self.delete_queue_button.setEnabled(queue_id is not None)
+        self.queue_info_button.setEnabled(queue_id is not None)
         header = self.table.horizontalHeader()
         header.setSectionsClickable(queue_id is None)
         header.setSortIndicatorShown(queue_id is None)
+
+    def _show_queue_info(self) -> None:
+        queue_id = self.current_queue_id()
+        if queue_id is None or queue_id not in self._queue_summaries:
+            return
+        queue = self._queue_summaries[queue_id]
+        run_index = self.run.findData(queue.analysis_run_id)
+        run_name = (
+            self.run.itemText(run_index)
+            if run_index >= 0
+            else self.tr("Run #%1").replace("%1", str(queue.analysis_run_id))
+        )
+        ReviewQueueInfoDialog(queue, run_name, parent=self).exec()
 
     def _delete_queue(self) -> None:
         queue_id = self.current_queue_id()

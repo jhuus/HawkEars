@@ -1,5 +1,6 @@
 """Dialog for creating a reproducible detection review queue."""
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from hawkears.gui.database.records import Species
+from hawkears.gui.database.records import ReviewQueueSummary, Species
 
 
 class ReviewQueueDialog(QDialog):
@@ -79,52 +80,7 @@ class ReviewQueueDialog(QDialog):
         self.goal.addItem(self.tr("Coverage and calibration"), "coverage")
         form.addRow(self.tr("Review goal"), self.goal)
 
-        self._strategies = {
-            "general": (
-                (self.tr("Highest score first"), "score"),
-                (self.tr("Chronological by recording"), "chronological"),
-                (self.tr("Reproducible random sample"), "random"),
-            ),
-            "presence": (
-                (
-                    self.tr("Recordings with most detected time"),
-                    "duration_ranked",
-                ),
-                (
-                    self.tr("Recording with highest score per location"),
-                    "location_max_score",
-                ),
-                (
-                    self.tr("Recording with most detections per location"),
-                    "location_max_count",
-                ),
-                (
-                    self.tr("Recording with highest summed score per location"),
-                    "location_max_score_sum",
-                ),
-                (self.tr("Earliest dates by location"), "location_first_date"),
-                (
-                    self.tr("Highest scores for each location and date"),
-                    "location_date_high_score",
-                ),
-                (
-                    self.tr("Earliest detections for each location and date"),
-                    "location_date_first_detection",
-                ),
-            ),
-            "coverage": (
-                (self.tr("Evenly across score bands"), "score_stratified"),
-                (
-                    self.tr("Score percentiles within each recording"),
-                    "recording_percentiles",
-                ),
-                (
-                    self.tr("Coverage across location and date"),
-                    "location_date",
-                ),
-                (self.tr("Coverage across time of day"), "diel_bins"),
-            ),
-        }
+        self._strategies = self.strategies()
         self.ordering = QComboBox()
         self._populate_strategies()
         form.addRow(self.tr("Sampling strategy"), self.ordering)
@@ -201,6 +157,55 @@ class ReviewQueueDialog(QDialog):
         buttons.accepted.connect(self._accept_if_valid)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    @classmethod
+    def strategies(cls) -> dict[str, tuple[tuple[str, str], ...]]:
+        return {
+            "general": (
+                (cls.tr("Highest score first"), "score"),
+                (cls.tr("Chronological by recording"), "chronological"),
+                (cls.tr("Reproducible random sample"), "random"),
+            ),
+            "presence": (
+                (
+                    cls.tr("Recordings with most detected time"),
+                    "duration_ranked",
+                ),
+                (
+                    cls.tr("Recording with highest score per location"),
+                    "location_max_score",
+                ),
+                (
+                    cls.tr("Recording with most detections per location"),
+                    "location_max_count",
+                ),
+                (
+                    cls.tr("Recording with highest summed score per location"),
+                    "location_max_score_sum",
+                ),
+                (cls.tr("Earliest dates by location"), "location_first_date"),
+                (
+                    cls.tr("Highest scores for each location and date"),
+                    "location_date_high_score",
+                ),
+                (
+                    cls.tr("Earliest detections for each location and date"),
+                    "location_date_first_detection",
+                ),
+            ),
+            "coverage": (
+                (cls.tr("Evenly across score bands"), "score_stratified"),
+                (
+                    cls.tr("Score percentiles within each recording"),
+                    "recording_percentiles",
+                ),
+                (
+                    cls.tr("Coverage across location and date"),
+                    "location_date",
+                ),
+                (cls.tr("Coverage across time of day"), "diel_bins"),
+            ),
+        }
 
     def _default_name(self, species_name: str) -> str:
         return self.tr("%1 review").replace("%1", species_name or self.tr("Detection"))
@@ -323,3 +328,68 @@ class ReviewQueueDialog(QDialog):
                 else None
             ),
         }
+
+
+class ReviewQueueInfoDialog(QDialog):
+    def __init__(
+        self,
+        queue: ReviewQueueSummary,
+        run_label: str,
+        *,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Review queue info"))
+        self.setMinimumWidth(430)
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        layout.addLayout(form)
+
+        strategy_labels = {
+            value: label
+            for strategies in ReviewQueueDialog.strategies().values()
+            for label, value in strategies
+        }
+        fields = (
+            (self.tr("Queue name"), queue.name),
+            (self.tr("Analysis run"), run_label),
+            (self.tr("Species"), queue.species_name),
+            (self.tr("Sampling strategy"), strategy_labels.get(queue.ordering, queue.ordering)),
+            (self.tr("Minimum score"), queue.min_score),
+            (self.tr("Maximum per recording"), queue.max_per_recording),
+            (self.tr("Minimum spacing (seconds)"), queue.min_spacing_ms / 1000),
+            (self.tr("Score band width"), queue.score_band_width),
+            (self.tr("Maximum per score band"), queue.max_per_score_band),
+            (self.tr("Maximum per location and date"), queue.max_per_location_date),
+            (self.tr("Total sample size"), queue.random_sample_size),
+            (self.tr("Random seed"), queue.random_seed),
+            (self.tr("Percentile points per recording"), queue.percentile_points),
+            (self.tr("Time-of-day bins"), queue.diel_bin_count),
+            (self.tr("Maximum per time bin"), queue.max_per_diel_bin),
+        )
+        for label, value in fields:
+            if value is not None:
+                self._add_row(form, label, str(value))
+
+        if queue.confirmation_scope != "none":
+            if not queue.confirmation_enabled:
+                confirmation = self.tr("Off")
+            elif queue.confirmation_scope == "location_date":
+                confirmation = self.tr("On, per location and date")
+            else:
+                confirmation = self.tr("On, per location")
+            self._add_row(form, self.tr("Skip remaining after confirmation"), confirmation)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    @staticmethod
+    def _add_row(form: QFormLayout, label: str, text: str) -> None:
+        value = QLabel()
+        value.setTextFormat(Qt.TextFormat.PlainText)
+        value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        value.setWordWrap(True)
+        value.setText(text)
+        form.addRow(label, value)
