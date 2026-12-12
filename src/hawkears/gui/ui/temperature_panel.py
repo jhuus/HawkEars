@@ -49,6 +49,7 @@ class TemperaturePanel(QFrame):
         self._active = False
         self._closed = False
         self._sensors = TemperatureSensors(device)
+        self._sample_pool = QThreadPool(self)
         self._latest = Temperatures()
         self._hot: set[str] = set()
         self._missing: set[str] = set()
@@ -112,11 +113,13 @@ class TemperaturePanel(QFrame):
 
     @Slot()
     def _sample_temperatures(self) -> None:
+        if self._closed:
+            return
         sample = _TemperatureSample(self._sensors)
         sample.signals.sampled.connect(
             self._on_sample, Qt.ConnectionType.QueuedConnection
         )
-        QThreadPool.globalInstance().start(sample)
+        self._sample_pool.start(sample)
 
     @Slot(object)
     def _on_sample(self, temperatures: Temperatures) -> None:
@@ -141,6 +144,8 @@ class TemperaturePanel(QFrame):
     def shutdown(self) -> None:
         self._closed = True
         self._sample_timer.stop()
+        self._sample_pool.clear()
+        self._sample_pool.waitForDone()
 
     def _disable_missing_limits(self) -> None:
         for key in tuple(self._missing):
