@@ -1,5 +1,6 @@
 """Location configuration dialog for HawkEars analysis projects."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Mapping
 
@@ -266,7 +267,7 @@ class LocationDialog(QDialog):
         if path:
             country_index = self.country.findData(path[0].id)
             self.country.setCurrentIndex(max(0, country_index))
-            self._populate_levels(target_ids={area.id for area in path})
+            self._populate_levels([area.id for area in path[1:]])
         self._mode_changed()
 
     def _mode_changed(self) -> None:
@@ -289,36 +290,24 @@ class LocationDialog(QDialog):
         self._populate_levels()
 
     def _level_changed(self, changed_index: int) -> None:
-        preferred = [
-            combo.currentData()
-            for _, combo in self.level_rows[: changed_index + 1]
-            if not combo.isHidden()
-        ]
-        self._populate_levels(preferred_ids=preferred)
+        self._populate_levels(
+            [combo.currentData() for _, combo in self.level_rows[: changed_index + 1]]
+        )
 
-    def _populate_levels(
-        self,
-        *,
-        target_ids: set[int] | None = None,
-        preferred_ids: list[int] | None = None,
-    ) -> None:
+    def _populate_levels(self, selected_ids: Sequence[int | None] = ()) -> None:
         country = self._area_for_combo(self.country)
+        self._selected_area = country
         if country is None:
             return
         level_names = self.catalog.level_names(country.id)
-        parent = country
-        self._selected_area = country if country.selectable else None
-        preferred_ids = preferred_ids or []
+        parent: AdministrativeArea | None = country
 
-        for row_index, (label, combo) in enumerate(self.level_rows):
-            children = self.catalog.children(parent.id)
-            while len(children) == 1 and not children[0].selectable:
-                parent = children[0]
-                children = self.catalog.children(parent.id)
-
+        for index, (label, combo) in enumerate(self.level_rows):
+            children = self.catalog.children(parent.id) if parent else []
             if not children:
                 label.hide()
                 combo.hide()
+                parent = None
                 continue
 
             label.setText(
@@ -327,27 +316,18 @@ class LocationDialog(QDialog):
             label.show()
             combo.blockSignals(True)
             combo.clear()
+            # All uses the parent's eBird code for geographic filtering.
+            combo.addItem(self.tr("All"), None)
             for child in children:
                 combo.addItem(child.name, child.id)
-
-            selected_id = None
-            if target_ids:
-                selected_id = next(
-                    (child.id for child in children if child.id in target_ids), None
-                )
-            if selected_id is None and row_index < len(preferred_ids):
-                selected_id = preferred_ids[row_index]
-            selected_index = combo.findData(selected_id)
-            combo.setCurrentIndex(max(0, selected_index))
+            if index < len(selected_ids):
+                combo.setCurrentIndex(max(0, combo.findData(selected_ids[index])))
             combo.blockSignals(False)
             combo.show()
 
-            selected = self._area_for_combo(combo)
-            if selected is None:
-                break
-            parent = selected
-            if selected.selectable:
-                self._selected_area = selected
+            parent = self._area_for_combo(combo)
+            if parent is not None:
+                self._selected_area = parent
 
     def _area_for_combo(self, combo: QComboBox) -> AdministrativeArea | None:
         area_id = combo.currentData()
@@ -391,9 +371,7 @@ class LocationDialog(QDialog):
 
     def _accept_if_valid(self) -> None:
         mode = self.mode.currentData()
-        if mode == "region" and (
-            self._selected_area is None or not self._selected_area.selectable
-        ):
+        if mode == "region" and self._selected_area is None:
             QMessageBox.warning(
                 self,
                 self.tr("Select a region"),

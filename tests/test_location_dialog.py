@@ -30,6 +30,39 @@ def test_dialog_restores_hierarchical_region():
     app.processEvents()
 
 
+def test_region_all_selects_and_restores_parent_area():
+    app = application()
+    catalog = LocationCatalog(Path("data/locations.db"))
+    dialog = LocationDialog(catalog, {"mode": "region", "region_code": "CA-ON-OT"})
+    province, county = [combo for _, combo in dialog.level_rows]
+
+    county.setCurrentText("All")
+    assert dialog.location_settings()["region_code"] == "CA-ON"
+    restored = LocationDialog(catalog, dialog.location_settings())
+    assert restored.location_settings()["region_code"] == "CA-ON"
+    assert restored.level_rows[1][1].currentText() == "All"
+    restored.close()
+
+    province.setCurrentText("All")
+    assert county.isHidden()
+    assert dialog.location_settings()["region_code"] == "CA"
+    restored = LocationDialog(catalog, dialog.location_settings())
+    assert restored.location_settings()["region_code"] == "CA"
+    assert restored.level_rows[1][1].isHidden()
+    restored.close()
+
+    province.setCurrentText("Ontario")
+    assert not county.isHidden()
+    assert county.currentText() == "All"
+    assert dialog.location_settings()["region_code"] == "CA-ON"
+    dialog.country.setCurrentText("United States")
+    assert dialog.location_settings()["region_code"] == "US"
+    province.setCurrentText("New York")
+    assert dialog.location_settings()["region_code"] == "US-NY"
+    dialog.close()
+    app.processEvents()
+
+
 def test_dialog_serializes_global_coordinates():
     app = application()
     catalog = LocationCatalog(Path("data/locations.db"))
