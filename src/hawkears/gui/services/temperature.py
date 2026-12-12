@@ -94,7 +94,11 @@ def _windows_cpu_temperature() -> float | None:
         if re.fullmatch(r"/(?:intelcpu|amdcpu)/\d+/temperature/\d+", sensor) and name in (
             "CPU Package", "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)"
         ):
-            degrees = _celsius(node.get("RawValue"))
+            value = node.get("RawValue")
+            # Some LibreHardwareMonitor builds also include units in RawValue.
+            if isinstance(value, str) and value.strip().endswith("°C"):
+                value = value.strip().removesuffix("°C").replace(",", ".")
+            degrees = _celsius(value)
             if degrees is not None:
                 readings.append(degrees)
         children = node.get("Children")
