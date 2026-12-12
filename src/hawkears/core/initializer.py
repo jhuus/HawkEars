@@ -534,7 +534,7 @@ def _manifest_bundle_is_current(
 def _stored_path(path: Path, data_root: Path) -> str:
     absolute_path = path.absolute()
     try:
-        return str(absolute_path.relative_to(data_root.absolute()))
+        return absolute_path.relative_to(data_root.absolute()).as_posix()
     except ValueError:
         return str(absolute_path)
 

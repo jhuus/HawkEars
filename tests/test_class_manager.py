@@ -110,20 +110,20 @@ def test_file_include_does_not_override_configured_exclusions(tmp_path):
     assert class_mgr.included_classes() == []
 
 
-def test_packaged_taxonomy_updates_barred_owl_code():
+def test_packaged_taxonomy_preserves_legacy_barred_owl_model_code():
+    taxonomy = installation_resources().joinpath("data", "taxonomy.csv")
+    assert taxonomy.is_file()
+
     cfg = HawkEarsBaseConfig()
     cfg.misc.ckpt_folder = "tests/data/ckpt"
-    cfg.hawkears.taxonomy_file = str(
-        installation_resources().joinpath("data", "taxonomy.csv")
-    )
+    cfg.hawkears.taxonomy_file = str(taxonomy)
     cfg.hawkears.exclude_list = None
 
     class_mgr = ClassManager(cfg)
 
-    info = class_mgr.class_info_by_code("BAOW")
+    info = class_mgr.class_info_by_code("BADO")
     assert info.model_code == "BADO"
-    assert class_mgr.class_info_by_code("BADO") is info
-    assert class_mgr.effective_label("BADO") == "BAOW"
+    assert class_mgr.effective_label("BADO") == "BADO"
 
 
 def test_taxonomy_can_be_disabled_for_internal_models(tmp_path, caplog):

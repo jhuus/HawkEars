@@ -23,9 +23,8 @@ def test_installs_linux_desktop_launcher_and_icon(monkeypatch, tmp_path):
     assert icon.read_text(encoding="utf-8") == "<svg/>"
     contents = launcher.read_text(encoding="utf-8")
     assert "Name=HawkEars" in contents
-    assert (
-        'Exec="' + str(executable.absolute()) + '" -m hawkears.gui.app %f' in contents
-    )
+    escaped_executable = str(executable.absolute()).replace("\\", "\\\\")
+    assert f'Exec="{escaped_executable}" -m hawkears.gui.app %f' in contents
     assert "Icon=hawkears" in contents
     assert "StartupWMClass=HawkEars" in contents
     assert not linux_desktop.install_linux_desktop_integration(
