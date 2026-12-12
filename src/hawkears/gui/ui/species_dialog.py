@@ -97,19 +97,21 @@ class SpeciesDialog(QDialog):
         clear_visible.clicked.connect(
             lambda: self._check_visible(Qt.CheckState.Unchecked)
         )
-        import_codes = QPushButton(self.tr("Import species codes…"))
-        import_codes.setAutoDefault(False)
-        import_codes.setToolTip(
+        import_list = QPushButton(self.tr("Import species list…"))
+        import_list.setAutoDefault(False)
+        import_list.setToolTip(
             self.tr(
-                "Choose a text file with one code per line or a CSV with a species_code column."
+                "Choose a list of common names or a list of species codes. "
+                "Use one entry per line in a text file, or a common_name "
+                "or species_code column in a CSV."
             )
         )
-        import_codes.clicked.connect(self._import_codes)
+        import_list.clicked.connect(self._import_list)
         self.selection_count = QLabel()
         self.selection_count.setObjectName("muted")
         selection_row.addWidget(select_visible)
         selection_row.addWidget(clear_visible)
-        selection_row.addWidget(import_codes)
+        selection_row.addWidget(import_list)
         selection_row.addStretch()
         selection_row.addWidget(self.selection_count)
         layout.addLayout(selection_row)
@@ -143,12 +145,12 @@ class SpeciesDialog(QDialog):
             ).casefold()
             self.table.setRowHidden(row, bool(query) and query not in searchable)
 
-    def _import_codes(self) -> None:
+    def _import_list(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
             self,
-            self.tr("Import species codes"),
+            self.tr("Import species list"),
             "",
-            self.tr("Species code files (*.txt *.csv)"),
+            self.tr("Species list files (*.txt *.csv)"),
         )
         if not filename:
             return
@@ -160,42 +162,63 @@ class SpeciesDialog(QDialog):
                     values = list(source)
                 elif path.suffix.lower() == ".csv":
                     reader = csv.DictReader(source, strict=True)
-                    if (reader.fieldnames or []).count("species_code") != 1:
+                    headers = reader.fieldnames or []
+                    column = (
+                        "species_code" if "species_code" in headers else "common_name"
+                    )
+                    if headers.count(column) != 1:
                         QMessageBox.warning(
                             self,
-                            self.tr("Could not import species codes"),
-                            self.tr("The CSV must contain one species_code column."),
+                            self.tr("Could not import species list"),
+                            self.tr(
+                                "The CSV must contain a common_name or species_code column "
+                                "with a unique header."
+                            ),
                         )
                         return
-                    values = [row["species_code"] or "" for row in reader]
+                    values = [row[column] or "" for row in reader]
                 else:
                     QMessageBox.warning(
                         self,
-                        self.tr("Could not import species codes"),
+                        self.tr("Could not import species list"),
                         self.tr("Choose a .txt or .csv file."),
                     )
                     return
         except (OSError, UnicodeError, csv.Error) as error:
             QMessageBox.warning(
-                self, self.tr("Could not import species codes"), str(error)
+                self, self.tr("Could not import species list"), str(error)
             )
             return
 
-        codes = {}
+        entries = {}
         for value in values:
-            code = value.strip()
-            if code:
-                codes.setdefault(code.casefold(), code)
+            entry = value.strip()
+            if entry:
+                entries.setdefault(entry.casefold(), entry)
 
-        matched_rows = []
-        recognized_codes = set()
-        for row, definition in enumerate(self._definitions):
-            code = (definition.species_code or "").casefold()
-            if code in codes:
-                matched_rows.append(row)
-                recognized_codes.add(code)
+        names = [definition.common_name.casefold() for definition in self._definitions]
+        codes = [
+            (definition.species_code or "").casefold()
+            for definition in self._definitions
+        ]
+        matched_names = entries.keys() & set(names)
+        matched_codes = entries.keys() & set(codes)
+        names_only = matched_names - matched_codes
+        if names_only and matched_codes - matched_names:
+            QMessageBox.warning(
+                self,
+                self.tr("Could not import species list"),
+                self.tr("Use either common names or species codes throughout the list."),
+            )
+            return
+
+        labels = names if names_only else codes
+        recognized_entries = matched_names if names_only else matched_codes
+        matched_rows = [
+            row for row, label in enumerate(labels) if label in recognized_entries
+        ]
         unrecognized = [
-            code for key, code in codes.items() if key not in recognized_codes
+            entry for key, entry in entries.items() if key not in recognized_entries
         ]
         if self._confirm_import(len(matched_rows), unrecognized):
             with QSignalBlocker(self.table):
@@ -210,12 +233,12 @@ class SpeciesDialog(QDialog):
         layout.addWidget(QLabel(self.tr("%n species matched", None, count)))
         if unrecognized:
             layout.addWidget(
-                QLabel(self.tr("%n unrecognized code(s)", None, len(unrecognized)))
+                QLabel(self.tr("%n unrecognized item(s)", None, len(unrecognized)))
             )
-            codes = QPlainTextEdit()
-            codes.setReadOnly(True)
-            codes.setPlainText("\n".join(unrecognized))
-            layout.addWidget(codes)
+            entries = QPlainTextEdit()
+            entries.setReadOnly(True)
+            entries.setPlainText("\n".join(unrecognized))
+            layout.addWidget(entries)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         apply_import = buttons.addButton(
