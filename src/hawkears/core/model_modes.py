@@ -13,7 +13,6 @@ from britekit.core.exceptions import InferenceError
 
 from hawkears.core.package_regions import default_package_region, package_resources
 
-
 _FAMILY_ALIASES = {"he": "hawkears", "bc": "birdcode", "bn": "birdnet"}
 
 
@@ -86,6 +85,14 @@ def load_birdcode(cfg, class_codes):
             device=util.get_device(),
             batch_size=cfg.hawkears.birdcode_batch_size,
             frame_rate=cfg.train.sed_fps,
+            output_labels=sorted(
+                {
+                    label
+                    for entry in mapping["classes"].values()
+                    if entry["enabled"]
+                    for label in entry["labels"]
+                }
+            ),
         ),
         mapping,
     )

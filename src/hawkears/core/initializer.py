@@ -17,6 +17,7 @@ from typing import Callable, Iterator, Mapping
 import urllib.request
 import zipfile
 
+from hawkears.core.birdcode_bundle import validate_birdcode_bundle
 from hawkears.core.app_paths import resolve_application_paths
 from hawkears.core.package_regions import (
     BIRDCODE_BUNDLE_FILES,
@@ -146,12 +147,15 @@ def initialize(
         relative_path = Path(*relative_parts)
         output_path = destination / relative_path
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        # Install missing defaults only. Model installation must never reset user data.
+        if output_path.exists():
+            continue
         output_path.write_bytes(resource.read_bytes())
         _report(progress_callback, "resources", str(relative_path))
 
         if output_path.suffix.lower() == ".zip":
             try:
-                _extract_zip(output_path, output_path.parent)
+                _extract_zip(output_path, output_path.parent, overwrite=False)
                 output_path.unlink()
             except zipfile.BadZipFile:
                 logging.warning("Invalid packaged zip file: %s", output_path)
@@ -159,8 +163,11 @@ def initialize(
     for bundle in package_region.bundles:
         model_directory = bundle_paths[bundle.name]
         if not force and _has_bundle_files(model_directory, bundle):
-            if previous_manifest is None or _manifest_bundle_is_current(
-                previous_manifest, bundle, model_directory, destination
+            if (previous_manifest is None and bundle.name != "birdcode") or (
+                previous_manifest is not None
+                and _manifest_bundle_is_current(
+                    previous_manifest, bundle, model_directory, destination
+                )
             ):
                 _report(progress_callback, "models-skipped", bundle.name)
                 continue
@@ -174,6 +181,9 @@ def initialize(
                 progress_callback=progress_callback,
                 cancellation_callback=cancellation_callback,
                 required_files=bundle.required_files,
+                validator=(
+                    validate_birdcode_bundle if bundle.name == "birdcode" else None
+                ),
             )
         else:
             downloader(bundle.url, model_directory)
@@ -189,6 +199,7 @@ def download_and_extract(
     progress_callback: ProgressCallback | None = None,
     cancellation_callback: CancellationCallback | None = None,
     required_files: tuple[str, ...] = (),
+    validator: Callable[[Path], object] | None = None,
 ) -> None:
     """Download a model archive and atomically replace its destination."""
     extract_directory.parent.mkdir(parents=True, exist_ok=True)
@@ -241,6 +252,11 @@ def download_and_extract(
             if missing:
                 raise ValueError(f"Model archive is missing: {', '.join(missing)}")
 
+        _check_cancelled(cancellation_callback)
+        if validator is not None:
+            _report(progress_callback, "validate", str(extract_directory))
+            validator(staging_directory)
+        _check_cancelled(cancellation_callback)
         previous_directory = extract_directory.with_name(
             f".{extract_directory.name}-previous"
         )
@@ -292,9 +308,11 @@ def _download_archive(url: str, destination: Path, *, reporthook) -> None:
             )
 
 
-def _extract_zip(archive_path: Path, destination: Path) -> None:
+def _extract_zip(
+    archive_path: Path, destination: Path, *, overwrite: bool = True
+) -> None:
     with zipfile.ZipFile(archive_path, "r") as archive:
-        _extract_archive_members(archive, destination)
+        _extract_archive_members(archive, destination, overwrite=overwrite)
 
 
 def _extract_archive_members(
@@ -302,6 +320,7 @@ def _extract_archive_members(
     destination: Path,
     *,
     cancellation_callback: CancellationCallback | None = None,
+    overwrite: bool = True,
 ) -> None:
     members = archive.infolist()
     names = [member.filename for member in members if member.filename]
@@ -324,6 +343,8 @@ def _extract_archive_members(
         if member.is_dir():
             output_path.mkdir(parents=True, exist_ok=True)
         else:
+            if not overwrite and output_path.exists():
+                continue
             output_path.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(member) as source, output_path.open("wb") as target:
                 while block := source.read(1024 * 1024):
@@ -385,6 +406,11 @@ def _write_model_manifest(
                     "path": _stored_path(bundle_paths[bundle.name], destination),
                     "url": bundle.url,
                     "sha256": bundle.sha256,
+                    **(
+                        {"scopes": ["canada", "global"]}
+                        if bundle.name == "birdcode"
+                        else {}
+                    ),
                 }
                 for bundle in package_region.bundles
             },
@@ -440,6 +466,11 @@ def _has_models(directory: Path) -> bool:
 
 
 def _has_bundle_files(directory: Path, bundle: ModelBundle) -> bool:
+    if bundle.name == "birdcode":
+        try:
+            validate_birdcode_bundle(directory)
+        except ValueError:
+            return False
     if bundle.required_files:
         return all((directory / name).is_file() for name in bundle.required_files)
     return _has_models(directory)

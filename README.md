@@ -84,37 +84,33 @@ This creates and populates several directories under the current working directo
 
 ### Installing BirdCODE for the CLI
 
-BirdCODE-only and combined modes require Python 3.12 or newer. Use a fresh
-environment to avoid changing packages in another project. For example, on Windows
-in Command Prompt, run `py -3.12 -m venv .venv` and then `.venv\Scripts\activate.bat`.
-On macOS or Linux, run `python3.12 -m venv .venv` and then `source .venv/bin/activate`.
+BirdCODE requires Python 3.12 or newer in a virtual environment. Install
+compatible torch, torchvision and torchaudio builds first, including the CUDA
+builds if desired. The BirdCODE assets include both Canada/Northern USA and
+Global outputs in one checkpoint. Global analysis support will be added later;
+current HawkEars analysis continues to use Canada/Northern USA.
 
-Use the patched `sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl`
-provided with the BirdCODE release materials. It lets the model read its local
-ConvNeXt configuration offline. The extra pins this build, so pip also needs
-the wheel file. From the directory containing it, run:
+The full dual-scope model bundle and verified runtime wheel download automatically.
+Run:
 
-```
-python -m pip install --upgrade pip
-python -m pip install "hawkears[birdcode]" ./sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl
-python -m pip check
-```
 
-For a preview distributed with local HawkEars and BriteKit wheels, use the
-included requirements file instead of the second command. Run
-`python -m pip install -r requirements-birdcode.txt` from the extracted folder.
-If using source checkouts, see [development installation](packaging/birdcode/README.md).
-
-The model files are separate. In your working directory, keep the model ZIP
-and its matching `.zip.sha256` sidecar together and run the following commands.
-Skip initialization if this directory already contains the same BirdCODE model.
-
-```
-hawkears init --models birdcode --birdcode-archive /path/to/birdcode-canada-v3.zip
+```sh
+hawkears init --models birdcode
 hawkears analyze recordings -o results --model-mode birdcode
 ```
 
-Use `--models both` to also download the regular HawkEars checkpoints. See [the BirdCODE packaging notes](packaging/birdcode/README.md) for the local build and the [model modes guide](region-data/canada/README.md) for combined-mode usage.
+The CLI verifies the runtime wheel and installs its dependencies while pinning
+your installed PyTorch package versions. If you manage dependencies yourself,
+install the wheel with pip and use `--no-install-dependencies` instead.
+The `hawkears[birdcode]` extra remains available when supplying the patched wheel
+to pip. The Python initialization API does not install dependencies.
+
+Installation preserves existing settings and data. Running it again skips
+verified models; `--force` reinstalls selected models while preserving settings.
+Use `--models both` to also install the regular HawkEars checkpoints. Legacy
+regional archives and the private Linux transfer ZIP do not contain both scopes.
+See [the packaging notes](packaging/birdcode/README.md) for preparation,
+development installation and publication details.
 
 ### Launching the GUI
 

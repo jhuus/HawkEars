@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Package a pruned BirdCODE bundle as a local release ZIP and SHA-256 sidecar."""
+"""Package a full dual-scope BirdCODE bundle as a local release ZIP and SHA-256 sidecar."""
 
 import argparse
 from hashlib import file_digest
-import json
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
 
+from hawkears.core.birdcode_bundle import validate_birdcode_bundle
 from hawkears.core.package_regions import BIRDCODE_BUNDLE_FILES
-
 
 LICENSES = (
     Path(__file__).resolve().parents[1] / "install" / "canada" / "data" / "licenses"
@@ -28,23 +27,17 @@ def package(checkpoint: Path, output: Path) -> None:
         raise ValueError("Choose a new .zip output path")
 
     sources = {
-        name: LICENSES / Path(name).name
-        if name.startswith("licenses/")
-        else checkpoint / name
+        name: (
+            LICENSES / Path(name).name
+            if name.startswith("licenses/")
+            else checkpoint / name
+        )
         for name in BIRDCODE_BUNDLE_FILES
     }
     for path in sources.values():
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"Missing or empty bundle input: {path}")
-    provenance = json.loads(sources["provenance.json"].read_bytes())
-    if sha256(sources["checkpoint/labels.txt"]) != provenance.get(
-        "retained_labels_sha256"
-    ) or sha256(sources["convnext-config.json"]) != provenance.get(
-        "backbone_config", {}
-    ).get("sha256"):
-        raise ValueError(
-            "Label or backbone configuration hash disagrees with provenance"
-        )
+    validate_birdcode_bundle(checkpoint)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(

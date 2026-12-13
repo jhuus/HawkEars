@@ -21,21 +21,21 @@ def test_init_installs_canadian_model_mapping(tmp_path, model):
     initializer.initialize(tmp_path, downloader=lambda *_: None)
 
     filename = f"{model}-mapping.json"
-    source = (
-        Path(__file__).resolve().parents[1] / "region-data" / "canada" / filename
-    )
+    source = Path(__file__).resolve().parents[1] / "region-data" / "canada" / filename
     installed = tmp_path / "data" / filename
     assert installed.read_bytes() == source.read_bytes()
 
 
-def test_init_installs_local_birdcode_and_preserves_hawkears_manifest(tmp_path):
+def test_init_installs_local_birdcode_and_preserves_hawkears_manifest(
+    tmp_path, birdcode_files
+):
     root = tmp_path / "app"
     initializer.initialize(root, downloader=lambda *_: None)
     prior = json.loads((root / "data" / "models.json").read_text())["bundles"]
     archive = tmp_path / "birdcode-canada-test.zip"
     with zipfile.ZipFile(archive, "w") as zipped:
-        for name in BIRDCODE_BUNDLE_FILES:
-            zipped.writestr(name, name)
+        for name, content in birdcode_files.items():
+            zipped.writestr(name, content)
     digest = sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n")
 
@@ -46,6 +46,7 @@ def test_init_installs_local_birdcode_and_preserves_hawkears_manifest(tmp_path):
             str(root),
             "--models",
             "birdcode",
+            "--no-install-dependencies",
             "--birdcode-archive",
             str(archive),
         ],
@@ -54,7 +55,7 @@ def test_init_installs_local_birdcode_and_preserves_hawkears_manifest(tmp_path):
     assert result.exit_code == 0, result.output
     checkpoint = root / "data" / "ckpt-birdcode"
     for name in BIRDCODE_BUNDLE_FILES:
-        assert (checkpoint / name).read_text() == name
+        assert (checkpoint / name).read_bytes() == birdcode_files[name]
     installed = json.loads((root / "data" / "models.json").read_text())["bundles"]
     assert installed["birdcode"]["sha256"] == digest
     assert installed["main"] == prior["main"]
@@ -83,6 +84,7 @@ def test_incomplete_birdcode_archive_preserves_existing_bundle(tmp_path):
             str(root),
             "--models",
             "birdcode",
+            "--no-install-dependencies",
             "--birdcode-archive",
             str(archive),
             "--birdcode-sha256",
@@ -255,7 +257,7 @@ def test_cli_init_replaces_existing_models(tmp_path, monkeypatch):
 
     monkeypatch.setattr(initializer, "download_and_extract", record_download)
 
-    _init.init(tmp_path)
+    _init.init(tmp_path, force=True)
 
     assert downloads == [
         tmp_path / "data" / "ckpt",
@@ -321,3 +323,135 @@ def test_model_download_rejects_unexpected_digest(tmp_path):
             tmp_path / "ckpt",
             expected_sha256="0" * 64,
         )
+
+
+def test_additive_install_preserves_user_resources_and_repeated_install_skips(
+    tmp_path, monkeypatch, birdcode_files
+):
+    root = tmp_path / "app"
+    initializer.initialize(root, downloader=lambda *_: None)
+    paths = (
+        "yaml/default.yaml",
+        "data/taxonomy.csv",
+        "data/exclude.txt",
+        "data/occurrence.pkl",
+        "data/models.json",
+    )
+    before = {}
+    for name in paths:
+        path = root / name
+        if name != "data/models.json":
+            # Preserve a valid local configuration; other files need not be parsed here.
+            if name == "yaml/default.yaml":
+                path.write_text(path.read_text() + "\n# user settings\n")
+            else:
+                path.write_bytes(b"user content")
+        before[name] = path.read_bytes()
+    archive = tmp_path / "full.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for name, content in birdcode_files.items():
+            zipped.writestr(name, content)
+    digest = sha256(archive.read_bytes()).hexdigest()
+    initializer.initialize(
+        root, models="birdcode", birdcode_archive=archive, birdcode_sha256=digest
+    )
+    for name in paths[:-1]:
+        assert (root / name).read_bytes() == before[name]
+    old_manifest = json.loads(before["data/models.json"])
+    manifest = json.loads((root / "data/models.json").read_bytes())
+    for family in ("main", "low_band"):
+        assert manifest["bundles"][family] == old_manifest["bundles"][family]
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A verified repeated installation must not download")
+
+    monkeypatch.setattr(initializer, "download_and_extract", unexpected)
+    initializer.initialize(
+        root, models="birdcode", birdcode_archive=archive, birdcode_sha256=digest
+    )
+
+
+@pytest.mark.parametrize("corruption", ["hash", "regional-only", "traversal", "cancel"])
+def test_failed_birdcode_update_preserves_installed_bundle_and_manifest(
+    tmp_path, birdcode_files, corruption
+):
+    root = tmp_path / "app"
+    existing = root / "data/ckpt-birdcode/old.pt"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"existing model")
+    manifest = root / "data/models.json"
+    manifest.write_text('{"bundles": {"custom": {"version": "mine"}}}')
+    original_manifest = manifest.read_bytes()
+    if corruption == "hash":
+        birdcode_files["checkpoint/best_model.pt"] = b"corrupt"
+    elif corruption == "regional-only":
+        birdcode_files.pop("scopes.json")
+    elif corruption == "traversal":
+        birdcode_files["../../escape"] = b"unsafe"
+    archive = tmp_path / "bad.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for name, content in birdcode_files.items():
+            zipped.writestr(name, content)
+    with pytest.raises((ValueError, initializer.InitializationCancelled)):
+        initializer.initialize(
+            root,
+            models="birdcode",
+            birdcode_archive=archive,
+            birdcode_sha256=sha256(archive.read_bytes()).hexdigest(),
+            cancellation_callback=lambda: corruption == "cancel",
+        )
+    assert existing.read_bytes() == b"existing model"
+    assert manifest.read_bytes() == original_manifest
+    assert not list((root / "data").glob(".ckpt-birdcode-*"))
+    assert not (tmp_path / "escape").exists()
+
+
+def test_complete_birdcode_without_manifest_is_verified_and_adopted(
+    tmp_path, birdcode_files
+):
+    archive = tmp_path / "full.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for name, content in birdcode_files.items():
+            zipped.writestr(name, content)
+    root = tmp_path / "app"
+    checkpoint = root / "data/ckpt-birdcode"
+    for name, content in birdcode_files.items():
+        path = checkpoint / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    initializer.initialize(
+        root,
+        models="birdcode",
+        birdcode_archive=archive,
+        birdcode_sha256=sha256(archive.read_bytes()).hexdigest(),
+    )
+    manifest = json.loads((root / "data/models.json").read_bytes())
+    assert manifest["bundles"]["birdcode"]["scopes"] == ["canada", "global"]
+
+
+def test_hosted_bundle_configuration_uses_same_dual_scope_validation(
+    tmp_path, monkeypatch, birdcode_files
+):
+    from dataclasses import replace
+    from hawkears.core.package_regions import ModelBundle, default_package_region
+
+    archive = tmp_path / "hosted.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for name, content in birdcode_files.items():
+            zipped.writestr(name, content)
+    bundle = ModelBundle(
+        name="birdcode",
+        default_directory=Path("data/ckpt-birdcode"),
+        config_section="hawkears",
+        config_key="birdcode_checkpoint",
+        version="dual-scope-v1",
+        url=archive.as_uri(),
+        sha256=sha256(archive.read_bytes()).hexdigest(),
+    )
+    region = replace(default_package_region(), birdcode_bundle=bundle)
+    monkeypatch.setattr(initializer, "default_package_region", lambda: region)
+    root = tmp_path / "app"
+    initializer.initialize(root, models="birdcode")
+    manifest = json.loads((root / "data/models.json").read_bytes())
+    assert manifest["bundles"]["birdcode"]["version"] == "dual-scope-v1"
+    assert manifest["bundles"]["birdcode"]["scopes"] == ["canada", "global"]

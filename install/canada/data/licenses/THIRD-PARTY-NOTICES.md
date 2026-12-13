@@ -1,8 +1,11 @@
 # BirdCODE
 
-BirdCODE is developed by Earth Species Project. HawkEars redistributes a
-modified regional checkpoint under MIT. The shared backbone is preserved, and
-classifier outputs and their prototype groups are limited to the regional mapping.
+BirdCODE is developed by Earth Species Project. The HawkEars installation bundle
+includes the full upstream checkpoint under MIT, with both Global and
+Canada/Northern USA scope metadata. Regional inference selects classifier outputs
+and their associated prototype groups in memory while preserving the shared
+backbone and the complete checkpoint on disk. Legacy regional exports contain
+only the selected classifier outputs and prototype groups.
 
 - [BirdCODE model](https://huggingface.co/EarthSpeciesProject/sed-birdcode)
 - [Sound Event Detection source](https://github.com/earthspecies/sound-event-detection)

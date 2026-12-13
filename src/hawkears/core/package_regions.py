@@ -38,6 +38,7 @@ BIRDCODE_BUNDLE_FILES = (
     "config.json",
     "convnext-config.json",
     "provenance.json",
+    "scopes.json",
     "checkpoint/best_model.pt",
     "checkpoint/labels.txt",
     "licenses/THIRD-PARTY-NOTICES.md",
@@ -72,6 +73,16 @@ PACKAGE_REGIONS: Mapping[str, PackageRegion] = MappingProxyType(
                     url="https://github.com/jhuus/HawkEars/releases/download/models-2.0.0/low-band-models-2.0.0.zip",
                     sha256="4d56c860b1f3a317cfbe3d10bd7ee98574dcf840e29d5b19bd4487e6ff418c55",
                 ),
+            ),
+            birdcode_bundle=ModelBundle(
+                name="birdcode",
+                default_directory=Path("data/ckpt-birdcode"),
+                config_section="hawkears",
+                config_key="birdcode_checkpoint",
+                version="1.0.0",
+                url="https://github.com/jhuus/HawkEars/releases/download/birdcode-1.0.0/birdcode-both-scopes-v1.zip",
+                sha256="815cf37c3442897537440d5a0cbd40f6219ddce8f8a4d592196839ea9b385c97",
+                required_files=BIRDCODE_BUNDLE_FILES,
             ),
         )
     }
