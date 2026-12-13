@@ -1017,7 +1017,7 @@ class AnalysisPage(QWidget):
             and not all((Path(directory) / name).is_file() for name in names)
         }
 
-    def _model_issues(self, families: tuple[str, ...], missing: set[str]) -> list[str]:
+    def _model_file_issues(self, missing: set[str]) -> list[str]:
         issues = []
         if "birdcode" in missing:
             issues.append(
@@ -1026,16 +1026,6 @@ class AnalysisPage(QWidget):
         if "birdnet" in missing:
             issues.append(
                 self.tr("Install BirdNET model files before running analysis.")
-            )
-        if (
-            "birdcode" in families
-            and importlib.util.find_spec("sound_event_detection") is None
-        ):
-            issues.append(
-                self.tr(
-                    "BirdCODE requires its optional Python runtime. In the Python environment "
-                    'used by this app, run: hawkears init --models birdcode --dest "%1"'
-                ).replace("%1", str(self._data_root))
             )
         return issues
 
@@ -1056,7 +1046,7 @@ class AnalysisPage(QWidget):
         for family, button in self.model_install_buttons.items():
             button.setVisible(family in missing)
             button.setEnabled(self._editable and not self._running)
-        issues = self._model_issues(families, missing)
+        issues = self._model_file_issues(missing)
         self.model_status.setText("\n".join(issues))
         self.model_status.setVisible(bool(issues))
 
@@ -1072,7 +1062,17 @@ class AnalysisPage(QWidget):
 
     def check_model_requirements(self, mode: str) -> bool:
         families = parse_model_mode(mode)
-        issues = self._model_issues(families, self._missing_model_files(families))
+        issues = self._model_file_issues(self._missing_model_files(families))
+        if (
+            "birdcode" in families
+            and importlib.util.find_spec("sound_event_detection") is None
+        ):
+            issues.append(
+                self.tr(
+                    "BirdCODE requires its optional Python runtime. In the Python environment "
+                    'used by this app, run: hawkears init --models birdcode --dest "%1"'
+                ).replace("%1", str(self._data_root))
+            )
         if issues:
             QMessageBox.warning(
                 self, self.tr("Model setup required"), "\n\n".join(issues)

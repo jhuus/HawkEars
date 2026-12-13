@@ -841,7 +841,9 @@ def test_review_short_window_scrolls_without_overlapping_spectrogram():
         app.processEvents()
 
 
-def test_analysis_page_restores_model_selection_and_offers_missing_install(tmp_path):
+def test_analysis_page_restores_model_selection_and_offers_missing_install(
+    tmp_path, monkeypatch
+):
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
     page.configure(
@@ -861,6 +863,47 @@ def test_analysis_page_restores_model_selection_and_offers_missing_install(tmp_p
     assert page.models.isEnabled()
     assert page.model_install_buttons["birdcode"].isHidden()
     assert not page.model_install_buttons["birdnet"].isHidden()
+
+    find_spec = main_window.importlib.util.find_spec
+    monkeypatch.setattr(
+        main_window.importlib.util,
+        "find_spec",
+        lambda name: None if name == "sound_event_detection" else find_spec(name),
+    )
+    page.model_mode.setCurrentIndex(page.model_mode.findData("birdcode"))
+    assert (
+        page.model_status.text()
+        == "Install BirdCODE model files before running analysis."
+    )
+
+    class InstallDialog:
+        def __init__(self, directory, *, models, parent):
+            assert models == "birdcode"
+            self.checkpoint = directory / "data" / "ckpt-birdcode"
+
+        def exec(self):
+            (self.checkpoint / "checkpoint").mkdir(parents=True)
+            for name in (
+                "config.json",
+                "checkpoint/best_model.pt",
+                "checkpoint/labels.txt",
+            ):
+                (self.checkpoint / name).touch()
+
+    monkeypatch.setattr(main_window, "SetupDialog", InstallDialog)
+    page.model_install_buttons["birdcode"].click()
+    assert page.model_install_buttons["birdcode"].isHidden()
+    assert page.model_status.isHidden()
+    assert not page.model_status.text()
+
+    warnings = []
+    monkeypatch.setattr(
+        main_window.QMessageBox,
+        "warning",
+        lambda _, title, message: warnings.append(message),
+    )
+    assert not page.check_model_requirements("birdcode")
+    assert "BirdCODE requires its optional Python runtime." in warnings[0]
     page.close()
     app.processEvents()
 
