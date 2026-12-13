@@ -367,6 +367,8 @@ class AnalysisRepository:
                     error_message=row["error_message"],
                     settings_json=row["settings_json"],
                     imported=bool(row["imported"]),
+                    started_at=row["started_at"],
+                    finished_at=row["finished_at"],
                 )
                 for row in connection.execute("""
                     SELECT analysis_run.*,

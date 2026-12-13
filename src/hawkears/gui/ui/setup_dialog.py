@@ -1,6 +1,7 @@
 """First-run data-directory and model installation dialog."""
 
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 import os
 
 from PySide6.QtCore import QThread
@@ -25,17 +26,30 @@ from hawkears.gui.services.setup_runner import SetupRunner
 class SetupDialog(QDialog):
     """Collect a writable data directory and initialize it off the GUI thread."""
 
-    def __init__(self, default_directory: Path) -> None:
-        super().__init__()
-        self.setWindowTitle(self.tr("Set up HawkEars"))
+    def __init__(
+        self, default_directory: Path, *, models: str = "hawkears", parent=None
+    ) -> None:
+        super().__init__(parent)
+        self._models = models
+        self._optional = models != "hawkears"
+        model_name = {"birdcode": "BirdCODE", "birdnet": "BirdNET"}.get(
+            models, "HawkEars"
+        )
+        self.setWindowTitle(
+            self.tr("Install %1").replace("%1", model_name)
+            if self._optional
+            else self.tr("Set up HawkEars")
+        )
         self.setMinimumWidth(620)
         self._thread: QThread | None = None
         self._runner: SetupRunner | None = None
+        self._installed = False
 
         layout = QVBoxLayout(self)
         heading = QLabel(self.tr("Choose the HawkEars data directory"))
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
+        heading.setVisible(not self._optional)
 
         description = QLabel(
             self.tr(
@@ -46,6 +60,21 @@ class SetupDialog(QDialog):
         )
         description.setWordWrap(True)
         layout.addWidget(description)
+        if self._optional:
+            description.setText(
+                self.tr("Download %1 into the HawkEars data directory.").replace(
+                    "%1", model_name
+                )
+            )
+
+        if models == "birdnet":
+            terms = QLabel(
+                '<a href="https://zenodo.org/records/20703646/files/TERMS_OF_USE.txt?download=1">'
+                + self.tr("BirdNET+ Preview 3.1 terms of use")
+                + "</a>"
+            )
+            terms.setOpenExternalLinks(True)
+            layout.addWidget(terms)
 
         directory_row = QHBoxLayout()
         self.directory_field = QLineEdit(str(default_directory))
@@ -55,6 +84,8 @@ class SetupDialog(QDialog):
         directory_row.addWidget(self.directory_field, 1)
         directory_row.addWidget(self.browse_button)
         layout.addLayout(directory_row)
+        self.directory_field.setReadOnly(self._optional)
+        self.browse_button.setVisible(not self._optional)
 
         self.status = QLabel(self.tr("Ready to download HawkEars model files."))
         self.status.setWordWrap(True)
@@ -94,15 +125,16 @@ class SetupDialog(QDialog):
         if error is not None:
             QMessageBox.warning(self, self.tr("Invalid data directory"), error)
             return
-        if is_application_ready(self.data_directory):
+        if not self._optional and is_application_ready(self.data_directory):
             self.accept()
             return
 
+        self._installed = False
         self._set_running(True)
         self.status.setText(self.tr("Preparing HawkEars resources…"))
         self.progress.setRange(0, 0)
         thread = QThread(self)
-        runner = SetupRunner(self.data_directory)
+        runner = SetupRunner(self.data_directory, self._models)
         runner.moveToThread(thread)
         thread.started.connect(runner.run)
         runner.progress_changed.connect(self._update_progress)
@@ -128,7 +160,7 @@ class SetupDialog(QDialog):
 
     def _update_progress(self, update: InitializationProgress) -> None:
         if update.stage == "download":
-            filename = update.detail.rsplit("/", 1)[-1]
+            filename = unquote(urlsplit(update.detail).path.rsplit("/", 1)[-1])
             self.status.setText(self.tr("Downloading %1…").replace("%1", filename))
             if update.total:
                 self.progress.setRange(0, 100)
@@ -140,17 +172,17 @@ class SetupDialog(QDialog):
         elif update.stage == "models":
             self.progress.setRange(0, 0)
             self.status.setText(self.tr("Starting model download…"))
-        elif update.stage == "verify":
+        elif update.stage in {"verify", "validate"}:
             self.progress.setRange(0, 0)
             self.status.setText(self.tr("Verifying downloaded model files…"))
         elif update.stage == "complete":
             self.status.setText(self.tr("Finishing setup…"))
 
     def _completed(self) -> None:
+        self._installed = True
         self.status.setText(self.tr("HawkEars setup is complete."))
         self.progress.setRange(0, 100)
         self.progress.setValue(100)
-        self.accept()
 
     def _cancelled(self) -> None:
         self.status.setText(self.tr("Setup was cancelled. You can try again."))
@@ -169,6 +201,8 @@ class SetupDialog(QDialog):
         self._thread = None
         self._runner = None
         self._set_running(False)
+        if self._installed:
+            self.accept()
 
     def _set_running(self, running: bool) -> None:
         self.directory_field.setEnabled(not running)
@@ -182,7 +216,7 @@ class SetupDialog(QDialog):
             self._directory_changed()
 
     def _directory_changed(self) -> None:
-        ready = is_application_ready(self.data_directory)
+        ready = not self._optional and is_application_ready(self.data_directory)
         self.install_button.setText(
             self.tr("Use this directory") if ready else self.tr("Download and install")
         )

@@ -76,6 +76,7 @@ def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
     )
     assert analyze_arguments["data_root"] == tmp_path / "hawkears-data"
     assert analyze_arguments["min_label_length"] == 0.5
+    assert analyze_arguments["model_mode"] == "hawkears"
     connection = connect(project_path, readonly=True)
     try:
         assert (
@@ -430,7 +431,7 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
         tmp_path,
         False,
         [species],
-        {"min_score": 0.7, "num_threads": 3},
+        {"min_score": 0.7, "num_threads": 3, "model_mode": "birdcode+birdnet"},
     )
     failures = []
     runner.failed.connect(lambda message, details: failures.append(message))
@@ -469,7 +470,7 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
         tmp_path,
         False,
         [species],
-        {"min_score": 0.2, "num_threads": 1},
+        {"min_score": 0.2, "num_threads": 1, "model_mode": "birdnet"},
         resume_run_id=1,
     )
     completed = []
@@ -477,6 +478,7 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
     resumed.run()
 
     assert resume_arguments["min_score"] == 0.7
+    assert resume_arguments["model_mode"] == "birdcode+birdnet"
     assert resume_arguments["num_threads"] == 1
     assert completed == [(1, 2)]
     assert database.analysis.latest_resumable_run() is None

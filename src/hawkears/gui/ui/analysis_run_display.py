@@ -1,6 +1,7 @@
 """Consistent labels and saved details for analysis runs across GUI pages."""
 
 import json
+from datetime import datetime
 
 from PySide6.QtCore import QCoreApplication
 
@@ -38,6 +39,20 @@ def run_details(run: AnalysisRunSummary) -> str:
         lines.append(
             QCoreApplication.translate("AnalysisRunDisplay", "Imported results")
         )
+    elif run.started_at and run.finished_at:
+        started = datetime.fromisoformat(run.started_at)
+        finished = datetime.fromisoformat(run.finished_at)
+        seconds = max(0, int((finished - started).total_seconds()))
+        hours, remainder = divmod(seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        lines.append(
+            QCoreApplication.translate(
+                "AnalysisRunDisplay", "Elapsed time: %1 h %2 m %3 s"
+            )
+            .replace("%1", str(hours))
+            .replace("%2", f"{minutes:02d}")
+            .replace("%3", f"{seconds:02d}")
+        )
     if run.error_message:
         lines.extend(
             [
@@ -51,7 +66,12 @@ def run_details(run: AnalysisRunSummary) -> str:
         "min_score": QCoreApplication.translate(
             "AnalysisRunDisplay", "Score threshold"
         ),
-        "max_models": QCoreApplication.translate("AnalysisRunDisplay", "Models"),
+        "model_mode": QCoreApplication.translate(
+            "AnalysisRunDisplay", "Model families"
+        ),
+        "max_models": QCoreApplication.translate(
+            "AnalysisRunDisplay", "HawkEars models"
+        ),
         "num_threads": QCoreApplication.translate(
             "AnalysisRunDisplay", "Worker threads"
         ),

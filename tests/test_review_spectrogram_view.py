@@ -91,9 +91,8 @@ def test_analysis_page_uses_device_defaults_for_unset_project_settings(
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
 
-    assert page.models.minimum() == 1
-    assert page.models.maximum() == 6
-    assert page.models.value() == 3
+    assert [page.models.itemData(i) for i in range(page.models.count())] == [3, 6]
+    assert page.models.currentData() == 3
 
     page.configure(
         {},
@@ -160,9 +159,8 @@ def test_analysis_page_defaults_to_six_models_for_cuda(tmp_path: Path, monkeypat
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
 
-    assert page.models.minimum() == 1
-    assert page.models.maximum() == 6
-    assert page.models.value() == 6
+    assert [page.models.itemData(i) for i in range(page.models.count())] == [3, 6]
+    assert page.models.currentData() == 6
 
     page.close()
     app.processEvents()
@@ -841,3 +839,54 @@ def test_review_short_window_scrolls_without_overlapping_spectrogram():
         page.close()
         app.setStyleSheet(previous_style)
         app.processEvents()
+
+
+def test_analysis_page_restores_model_selection_and_offers_missing_install(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    page = AnalysisPage(ApplicationPaths(tmp_path))
+    page.configure(
+        {"model_mode": "birdcode+birdnet"},
+        recording_directory=tmp_path,
+        recurse=False,
+        species_count=1,
+        editable=True,
+    )
+    assert page.current_settings()["model_mode"] == "birdcode+birdnet"
+    assert not page.models.isEnabled()
+    assert not page.model_install_buttons["birdcode"].isHidden()
+    assert not page.model_install_buttons["birdnet"].isHidden()
+
+    page.model_mode.setCurrentIndex(page.model_mode.findData("hawkears+birdnet"))
+    assert page.current_settings()["model_mode"] == "hawkears+birdnet"
+    assert page.models.isEnabled()
+    assert page.model_install_buttons["birdcode"].isHidden()
+    assert not page.model_install_buttons["birdnet"].isHidden()
+    page.close()
+    app.processEvents()
+
+
+def test_manage_analysis_runs_shows_saved_elapsed_time(tmp_path):
+    from hawkears.gui.database import ProjectDatabase
+    from hawkears.gui.database.connection import transaction
+
+    app = QApplication.instance() or QApplication([])
+    db = ProjectDatabase.create(tmp_path / "survey.hawkears", "Survey")
+    finished = db.analysis.create_run("test", {}, species_ids=[], recording_ids=[])
+    pending = db.analysis.create_run("test", {}, species_ids=[], recording_ids=[])
+    with transaction(db.path) as connection:
+        connection.execute(
+            """
+            UPDATE analysis_run
+            SET status = 'completed', started_at = ?, finished_at = ?
+            WHERE id = ?
+            """,
+            ("2026-12-13T02:00:00.000Z", "2026-12-14T03:02:03.000Z", finished),
+        )
+
+    dialog = AnalysisRunsDialog(db.analysis.list_runs())
+    dialog.run.setCurrentIndex(dialog.run.findData(finished))
+    assert "Elapsed time: 25 h 02 m 03 s" in dialog.details.toPlainText()
+    dialog.run.setCurrentIndex(dialog.run.findData(pending))
+    assert "Elapsed time" not in dialog.details.toPlainText()
+    dialog.close()
+    app.processEvents()

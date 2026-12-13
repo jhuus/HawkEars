@@ -196,6 +196,7 @@ class AnalysisRunner(QObject):
                     self.settings.get("min_label_length")
                 ),
                 max_models=int(str(self.settings.get("max_models", 6))),
+                model_mode=str(self.settings.get("model_mode", "hawkears")),
                 label_field="names",
                 recurse=self.recurse,
                 quiet=True,

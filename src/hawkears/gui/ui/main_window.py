@@ -88,6 +88,9 @@ from britekit.core import util
 from hawkears import __version__
 from hawkears.core.app_paths import ApplicationPaths, resolve_application_paths
 from hawkears.core.config_loader import get_config
+from hawkears.core.model_modes import parse_model_mode
+from hawkears.core.package_regions import BIRDNET_CHECKPOINT, BIRDNET_LABELS
+from hawkears.gui.ui.setup_dialog import SetupDialog
 from hawkears.gui.database import InvalidProjectError, MigrationError, ProjectDatabase
 from hawkears.gui.database.records import (
     AnalysisRunSummary,
@@ -499,6 +502,7 @@ class AnalysisPage(QWidget):
         super().__init__()
         paths = application_paths or resolve_application_paths()
         self._default_settings = analysis_setting_defaults(paths)
+        self._data_root = paths.data_root
         self._location_catalog_path = paths.data_directory / "locations.db"
         self._browse_directory = paths.data_root
         self._recording_directory: Path | None = None
@@ -527,6 +531,10 @@ class AnalysisPage(QWidget):
             device_name = self.tr("CPU (OpenVINO)")
         else:
             device_name = self.tr("CPU (PyTorch)")
+        self._device_name = device_name
+        self._uses_cpu_openvino = (
+            device == "cpu" and importlib.util.find_spec("openvino") is not None
+        )
         self.inference_device = QLabel(device_name)
         self.inference_device.setObjectName("muted")
         self.threshold = QDoubleSpinBox()
@@ -534,9 +542,36 @@ class AnalysisPage(QWidget):
         self.threshold.setSingleStep(0.05)
         self.threshold.setValue(float(self._default_settings["min_score"]))
         self.threshold.setDecimals(2)
-        self.models = QSpinBox()
-        self.models.setRange(1, 6)
-        self.models.setValue(int(self._default_settings["max_models"]))
+        self.model_mode = QComboBox()
+        for label, mode in (
+            (self.tr("HawkEars"), "hawkears"),
+            (self.tr("BirdCODE"), "birdcode"),
+            (self.tr("BirdNET"), "birdnet"),
+            (self.tr("HawkEars + BirdCODE"), "hawkears+birdcode"),
+            (self.tr("HawkEars + BirdNET"), "hawkears+birdnet"),
+            (self.tr("BirdCODE + BirdNET"), "birdcode+birdnet"),
+            (self.tr("HawkEars + BirdCODE + BirdNET"), "hawkears+birdcode+birdnet"),
+        ):
+            self.model_mode.addItem(label, mode)
+        self.model_status = QLabel()
+        self.model_status.setWordWrap(True)
+        self.model_status.setObjectName("muted")
+        self.model_install_buttons = {}
+        for family, label in (
+            ("birdcode", self.tr("Install BirdCODE…")),
+            ("birdnet", self.tr("Install BirdNET…")),
+        ):
+            button = QPushButton(label)
+            button.clicked.connect(
+                lambda _checked=False, family=family: self._install_model(family)
+            )
+            self.model_install_buttons[family] = button
+        self.models = QComboBox()
+        self.models.addItem(self.tr("Fast (3)"), 3)
+        self.models.addItem(self.tr("Standard (6)"), 6)
+        self.models.setCurrentIndex(
+            self.models.findData(self._default_settings["max_models"])
+        )
         self.threads = QSpinBox()
         self.threads.setRange(1, 32)
         self.threads.setValue(int(self._default_settings["num_threads"]))
@@ -565,7 +600,7 @@ class AnalysisPage(QWidget):
         )
         self.models.setToolTip(
             self.tr(
-                "Set the size of the model ensemble. Using more models improves "
+                "Choose how many HawkEars models to use. Using more models improves "
                 "accuracy, but takes longer and uses more memory."
             )
         )
@@ -592,8 +627,12 @@ class AnalysisPage(QWidget):
             )
         )
         form.addRow(self.tr("Inference device"), self.inference_device)
+        form.addRow(self.tr("Models"), self.model_mode)
+        form.addRow(self.model_status)
+        for button in self.model_install_buttons.values():
+            form.addRow(button)
         form.addRow(self.tr("Minimum score"), self.threshold)
-        form.addRow(self.tr("Ensemble models"), self.models)
+        form.addRow(self.tr("HawkEars models"), self.models)
         form.addRow(self.tr("Worker threads"), self.threads)
         form.addRow(self.tr("Label format"), self.output)
         self.segment_length_label = QLabel(self.tr("Fixed segment length"))
@@ -616,6 +655,7 @@ class AnalysisPage(QWidget):
         columns.addWidget(settings_card, 2)
         self.settings_controls = (
             self.threshold,
+            self.model_mode,
             self.models,
             self.threads,
             self.output,
@@ -725,8 +765,10 @@ class AnalysisPage(QWidget):
         self._resumable_run_id: int | None = None
         self._previous_runs: dict[int, AnalysisRunSummary] = {}
         self.configure_runs([])
+        self.model_mode.currentIndexChanged.connect(self._model_mode_changed)
+        self._update_model_controls()
         self.threshold.valueChanged.connect(self._threshold_changed)
-        self.models.valueChanged.connect(self._emit_settings)
+        self.models.currentIndexChanged.connect(self._emit_settings)
         self.threads.valueChanged.connect(self._emit_settings)
         self.output.currentIndexChanged.connect(self._label_format_changed)
         self.segment_length.valueChanged.connect(self._emit_settings)
@@ -746,7 +788,13 @@ class AnalysisPage(QWidget):
         self._loading = True
         defaults = self._default_settings
         self.threshold.setValue(float(settings.get("min_score", defaults["min_score"])))
-        self.models.setValue(int(settings.get("max_models", defaults["max_models"])))
+        # Map old project values to the nearest choice. Saved runs retain their original size.
+        ensemble_size = int(settings.get("max_models", defaults["max_models"]))
+        self.models.setCurrentIndex(
+            self.models.findData(3 if ensemble_size <= 4 else 6)
+        )
+        index = self.model_mode.findData(settings.get("model_mode", "hawkears"))
+        self.model_mode.setCurrentIndex(max(index, 0))
         self.threads.setValue(int(settings.get("num_threads", defaults["num_threads"])))
         segment_len = settings.get("segment_len", defaults["segment_len"])
         self.output.setCurrentIndex(1 if segment_len is not None else 0)
@@ -770,6 +818,7 @@ class AnalysisPage(QWidget):
         for control in self.settings_controls:
             control.setEnabled(editable)
         self._update_label_controls()
+        self._update_model_controls()
 
         missing: list[str] = []
         if recording_directory is None:
@@ -811,7 +860,8 @@ class AnalysisPage(QWidget):
         fixed_length = self.output.currentData() == "fixed"
         return {
             "min_score": self.threshold.value(),
-            "max_models": self.models.value(),
+            "max_models": self.models.currentData(),
+            "model_mode": self.model_mode.currentData(),
             "num_threads": self.threads.value(),
             "segment_len": self.segment_length.value() if fixed_length else None,
             "max_label_length": (maximum if not fixed_length and maximum > 0 else None),
@@ -826,10 +876,7 @@ class AnalysisPage(QWidget):
         self.resume_explanation.setVisible(run is not None)
         if run is None:
             return
-        self.resume_button.setText(
-            self.tr("Resume run %1")
-            .replace("%1", str(run.id))
-        )
+        self.resume_button.setText(self.tr("Resume run %1").replace("%1", str(run.id)))
         self.resume_button.setToolTip(
             self.tr(
                 "Continue with the run's original inference settings and the "
@@ -949,8 +996,93 @@ class AnalysisPage(QWidget):
         self.max_label_length.setEnabled(self._editable and not fixed_length)
         self.max_label_length_label.setEnabled(self._editable and not fixed_length)
 
+    def _missing_model_files(self, families: tuple[str, ...]) -> set[str]:
+        if families == ("hawkears",):
+            return set()
+        config = get_config(data_root=self._data_root)
+        files = {
+            "birdcode": (
+                config.hawkears.birdcode_checkpoint,
+                ("checkpoint/best_model.pt", "checkpoint/labels.txt", "config.json"),
+            ),
+            "birdnet": (
+                config.hawkears.birdnet_checkpoint,
+                (BIRDNET_CHECKPOINT, BIRDNET_LABELS),
+            ),
+        }
+        return {
+            family
+            for family, (directory, names) in files.items()
+            if family in families
+            and not all((Path(directory) / name).is_file() for name in names)
+        }
+
+    def _model_issues(self, families: tuple[str, ...], missing: set[str]) -> list[str]:
+        issues = []
+        if "birdcode" in missing:
+            issues.append(
+                self.tr("Install BirdCODE model files before running analysis.")
+            )
+        if "birdnet" in missing:
+            issues.append(
+                self.tr("Install BirdNET model files before running analysis.")
+            )
+        if (
+            "birdcode" in families
+            and importlib.util.find_spec("sound_event_detection") is None
+        ):
+            issues.append(
+                self.tr(
+                    "BirdCODE requires its optional Python runtime. In the Python environment "
+                    'used by this app, run: hawkears init --models birdcode --dest "%1"'
+                ).replace("%1", str(self._data_root))
+            )
+        return issues
+
+    def _update_model_controls(self) -> None:
+        mode = str(self.model_mode.currentData())
+        families = parse_model_mode(mode)
+        uses_hawkears = "hawkears" in families
+        self.models.setEnabled(self._editable and uses_hawkears)
+        device_name = self._device_name
+        if self._uses_cpu_openvino and families != ("hawkears",):
+            device_name = (
+                self.tr("CPU (OpenVINO and PyTorch)")
+                if uses_hawkears
+                else self.tr("CPU (PyTorch)")
+            )
+        self.inference_device.setText(device_name)
+        missing = self._missing_model_files(families)
+        for family, button in self.model_install_buttons.items():
+            button.setVisible(family in missing)
+            button.setEnabled(self._editable and not self._running)
+        issues = self._model_issues(families, missing)
+        self.model_status.setText("\n".join(issues))
+        self.model_status.setVisible(bool(issues))
+
+    def _model_mode_changed(self) -> None:
+        if not self._loading:
+            self._update_model_controls()
+            self._emit_settings()
+
+    def _install_model(self, family: str) -> None:
+        dialog = SetupDialog(self._data_root, models=family, parent=self)
+        dialog.exec()
+        self._update_model_controls()
+
+    def check_model_requirements(self, mode: str) -> bool:
+        families = parse_model_mode(mode)
+        issues = self._model_issues(families, self._missing_model_files(families))
+        if issues:
+            QMessageBox.warning(
+                self, self.tr("Model setup required"), "\n\n".join(issues)
+            )
+        return not issues
+
     def _start_run(self) -> None:
         if not self._scope_ready or self._running:
+            return
+        if not self.check_model_requirements(str(self.model_mode.currentData())):
             return
         self._running = True
         self.activity_heading.setText(self.tr("Current activity · New run"))
@@ -1458,7 +1590,11 @@ class ResultsPage(QWidget):
         try:
             self.table.resizeColumnsToContents()
             header = self.table.horizontalHeader()
-            for column, minimum, maximum in ((0, 180, 280), (2, 260, 440), (5, 140, 240)):
+            for column, minimum, maximum in (
+                (0, 180, 280),
+                (2, 260, 440),
+                (5, 140, 240),
+            ):
                 header.resizeSection(
                     column, max(minimum, min(maximum, header.sectionSize(column)))
                 )
@@ -3505,7 +3641,9 @@ class MainWindow(QMainWindow):
             path = catalog_path(self._application_paths.data_root)
             config = get_config(data_root=self._application_paths.data_root)
             class_catalog = (
-                load_class_catalog(path, config.hawkears.taxonomy_file)
+                load_class_catalog(
+                    path, config.hawkears.taxonomy_file, include_birdcode=True
+                )
                 if path.is_file()
                 else []
             )
@@ -3835,7 +3973,7 @@ class MainWindow(QMainWindow):
                 self.tr(
                     "<h2>Run inference</h2>"
                     "<p><b>Minimum score</b> excludes lower-confidence detections.</p>"
-                    "<p><b>Ensemble models</b> sets the size of the ensemble. Using more "
+                    "<p><b>HawkEars models</b> selects 3 or 6 models for the HawkEars ensemble. Using more "
                     "models improves accuracy, but takes longer and uses more memory.</p>"
                     "<p>Increasing <b>Worker threads</b> may reduce elapsed time, but uses "
                     "more memory. There is usually little benefit to using more than three "
@@ -4243,6 +4381,12 @@ class MainWindow(QMainWindow):
         recording_directory = project.resolved_recording_directory(self._database.path)
         species = self._database.species.list_for_analysis_run(run_id)
         if recording_directory is None or not species:
+            self.analysis_page.analysis_failed()
+            return
+        settings = self._database.analysis.settings(run_id)
+        if not self.analysis_page.check_model_requirements(
+            str(settings.get("model_mode", "hawkears"))
+        ):
             self.analysis_page.analysis_failed()
             return
         runner = AnalysisRunner(
@@ -5309,7 +5453,9 @@ class MainWindow(QMainWindow):
         self._show_page(3)
         QMessageBox.warning(self, self.tr("Could not load review"), message)
 
-    def _review_ready(self, position: ReviewPosition | None, record_history: bool) -> None:
+    def _review_ready(
+        self, position: ReviewPosition | None, record_history: bool
+    ) -> None:
         if position is None:
             self._clear_review()
             self._show_page(3)

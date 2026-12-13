@@ -18,9 +18,10 @@ class SetupRunner(QObject):
     cancelled = Signal()
     failed = Signal(str)
 
-    def __init__(self, destination: Path) -> None:
+    def __init__(self, destination: Path, models: str = "hawkears") -> None:
         super().__init__()
         self.destination = destination
+        self.models = models
         self._cancel_requested = threading.Event()
 
     def cancel(self) -> None:
@@ -31,6 +32,7 @@ class SetupRunner(QObject):
         try:
             initialize(
                 self.destination,
+                models=self.models,
                 progress_callback=self._report_progress,
                 cancellation_callback=self._cancel_requested.is_set,
             )

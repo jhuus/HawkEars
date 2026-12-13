@@ -172,6 +172,8 @@ class AnalysisRunSummary:
     error_message: Optional[str] = None
     settings_json: str = "{}"
     imported: bool = False
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
 
     @property
     def resumable(self) -> bool:

@@ -126,7 +126,19 @@ You can launch the GUI from the command-line on Windows, macOS or Linux as follo
 ```
 hawkears gui
 ```
+
+On **Analyze**, choose a model or combination under **Models**. The selection
+is saved with the project and each run. Choose **Install BirdNET** or
+**Install BirdCODE** when the selected model files are missing. These models
+use the Canada/Northern USA analysis scope.
+
+BirdCODE also needs the patched Python runtime. For a Python installation,
+run `hawkears init --models birdcode --dest <data-directory>` in the same
+environment used to launch the GUI. A standalone executable needs a build
+that includes the BirdCODE runtime.
+
 ## Analyzing Recordings
+
 ### Overview
 To run analysis (aka inference) with the CLI, type:
 

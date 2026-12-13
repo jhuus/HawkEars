@@ -2,8 +2,10 @@
 
 import csv
 import logging
+from itertools import chain
 from pathlib import Path
 
+from hawkears.core.package_regions import default_package_region, package_resources
 from hawkears.core.taxonomy import TaxonomyError, load_taxonomy
 from hawkears.gui.database.records import SpeciesDefinition
 
@@ -20,7 +22,10 @@ def catalog_path(root_directory: Path) -> Path:
 
 
 def load_class_catalog(
-    path: Path, taxonomy_path: str | Path | None = None
+    path: Path,
+    taxonomy_path: str | Path | None = None,
+    *,
+    include_birdcode: bool = False,
 ) -> list[SpeciesDefinition]:
     """Load selectable classes, excluding non-species model outputs."""
     try:
@@ -34,6 +39,14 @@ def load_class_catalog(
         raise
 
     with handle:
+        additions: list[dict[str, str]] = []
+        if include_birdcode:
+            resource = package_resources(default_package_region()).joinpath(
+                "data", "birdcode-class-additions.csv"
+            )
+            if resource.is_file():
+                with resource.open("r", encoding="utf-8-sig", newline="") as stream:
+                    additions = list(csv.DictReader(stream))
         reader = csv.DictReader(handle)
         if reader.fieldnames != list(EXPECTED_COLUMNS):
             raise ClassCatalogError(
@@ -43,7 +56,10 @@ def load_class_catalog(
         seen_keys: set[str] = set()
         seen_names: set[str] = set()
         seen_codes: set[str] = set()
-        for model_class_index, row in enumerate(reader):
+        base_rows = list(reader)
+        base_codes = {row["Code"].strip() for row in base_rows}
+        regional_additions = (row for row in additions if row["Code"] not in base_codes)
+        for model_class_index, row in enumerate(chain(base_rows, regional_additions)):
             common_name = row["Name"].strip()
             model_code = row["Code"].strip()
             if not common_name or not model_code:

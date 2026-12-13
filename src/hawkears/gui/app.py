@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     logger = logging.getLogger(__name__)
     try:
         from PySide6.QtCore import QCoreApplication, QSettings
+        from PySide6.QtGui import QGuiApplication
         from PySide6.QtWidgets import QApplication, QMessageBox
     except ImportError:
         print(
@@ -63,9 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     set_windows_app_user_model_id()
     QCoreApplication.setApplicationName("HawkEars")
     QCoreApplication.setOrganizationName("HawkEars")
+    # Qt can contact the XDG Desktop Portal during QApplication construction.
+    QGuiApplication.setDesktopFileName(DESKTOP_FILE_NAME.removesuffix(".desktop"))
     app = QApplication(application_arguments)
     app.setApplicationDisplayName("HawkEars")
-    app.setDesktopFileName(DESKTOP_FILE_NAME.removesuffix(".desktop"))
     logger.info("PySide6 application created; log=%s", log_path)
     configured_data_root = QSettings().value("dataDirectory")
     paths = resolve_application_paths(
@@ -105,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             config = get_config(data_root=paths.data_root)
             class_catalog = load_class_catalog(
-                classes_path, config.hawkears.taxonomy_file
+                classes_path, config.hawkears.taxonomy_file, include_birdcode=True
             )
         except (OSError, ClassCatalogError) as error:
             QMessageBox.critical(
