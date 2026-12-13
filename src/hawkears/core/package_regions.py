@@ -32,6 +32,7 @@ class PackageRegion:
     resource_package: str
     bundles: tuple[ModelBundle, ...]
     birdcode_bundle: ModelBundle | None = None
+    birdnet_bundle: ModelBundle | None = None
 
 
 BIRDCODE_BUNDLE_FILES = (
@@ -44,6 +45,15 @@ BIRDCODE_BUNDLE_FILES = (
     "licenses/THIRD-PARTY-NOTICES.md",
     "licenses/BirdCODE-MIT.txt",
     "licenses/ConvNeXt-Apache-2.0.txt",
+)
+
+
+BIRDNET_RECORD = "https://zenodo.org/records/20703646"
+BIRDNET_CHECKPOINT = "BirdNET+_V3.0-preview3.1_Global_11K_FP32.pt"
+BIRDNET_LABELS = "BirdNET+_V3.0-preview3.1_Global_11K_Labels.csv"
+BIRDNET_TERMS = "TERMS_OF_USE.txt"
+BIRDNET_TERMS_SHA256 = (
+    "91b474bddbfdbd7cb2f5d85fd4511eee8af151d899c8450cd0b22000c425bd8f"
 )
 
 
@@ -83,6 +93,16 @@ PACKAGE_REGIONS: Mapping[str, PackageRegion] = MappingProxyType(
                 url="https://github.com/jhuus/HawkEars/releases/download/birdcode-1.0.0/birdcode-both-scopes-v1.zip",
                 sha256="815cf37c3442897537440d5a0cbd40f6219ddce8f8a4d592196839ea9b385c97",
                 required_files=BIRDCODE_BUNDLE_FILES,
+            ),
+            birdnet_bundle=ModelBundle(
+                name="birdnet",
+                default_directory=Path("data/ckpt-birdnet"),
+                config_section="hawkears",
+                config_key="birdnet_checkpoint",
+                version="3.1",
+                url=BIRDNET_RECORD,
+                sha256="c7d3b1506a579a50c306a8cfd620b6a122d074d4d52169d88de242fa8390b825",
+                required_files=(BIRDNET_CHECKPOINT, BIRDNET_LABELS, BIRDNET_TERMS),
             ),
         )
     }

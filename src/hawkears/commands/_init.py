@@ -47,10 +47,10 @@ def init(
 )
 @click.option(
     "--models",
-    type=click.Choice(["hawkears", "birdcode", "both"]),
+    type=click.Choice(["hawkears", "birdcode", "birdnet", "both"]),
     default="hawkears",
     show_default=True,
-    help="Model families to install. BirdCODE attribution is in data/licenses/.",
+    help="Model families to install. Both selects HawkEars and BirdCODE.",
 )
 @click.option(
     "--birdcode-archive",
@@ -84,7 +84,9 @@ def _init_cmd(
 ) -> None:
     util.set_logging()
     try:
-        if models == "hawkears" and (birdcode_wheel or no_install_dependencies):
+        if models not in {"birdcode", "both"} and (
+            birdcode_wheel or no_install_dependencies
+        ):
             raise ValueError(
                 "BirdCODE dependency options require --models birdcode or both."
             )

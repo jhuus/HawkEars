@@ -63,9 +63,20 @@ for the compatible loader wheel and the optional `hawkears init` install.
 
 ## BirdNET Preview 3.1
 
-Place the Preview 3.1 FP32 TorchScript file and its matching label CSV in
-`data/ckpt-birdnet/`. To use a different directory, set
-`hawkears.birdnet_checkpoint` in the YAML configuration.
+Install BirdNET directly from the pinned Zenodo release:
+
+```sh
+hawkears init --models birdnet
+hawkears analyze recordings -o birdnet-results --model-mode bn
+```
+
+The installer verifies the FP32 TorchScript checkpoint, matching label CSV, and
+terms of use before activating them under `data/ckpt-birdnet/`.
+See the [BirdNET+ Developer Preview terms of use](https://zenodo.org/records/20703646/files/TERMS_OF_USE.txt?download=1)
+for attribution and use conditions. BirdNET uses HawkEars' existing runtime.
+With BirdCODE also installed, use `--model-mode bc+bn` to combine them.
+To use a different directory, set `hawkears.birdnet_checkpoint` in the YAML
+configuration.
 
 `birdnet-mapping.json` covers the full 404-class Canadian catalog. Its installed
 copy is `install/canada/data/birdnet-mapping.json`. Keep both copies in sync and

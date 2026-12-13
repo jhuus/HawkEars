@@ -14,6 +14,7 @@ import ssl
 import sys
 import tempfile
 from typing import Callable, Iterator, Mapping
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -21,6 +22,7 @@ from hawkears.core.birdcode_bundle import validate_birdcode_bundle
 from hawkears.core.app_paths import resolve_application_paths
 from hawkears.core.package_regions import (
     BIRDCODE_BUNDLE_FILES,
+    BIRDNET_TERMS_SHA256,
     ModelBundle,
     PackageRegion,
     default_package_region,
@@ -162,6 +164,16 @@ def initialize(
 
     for bundle in package_region.bundles:
         model_directory = bundle_paths[bundle.name]
+        if bundle.name == "birdnet" and downloader is None:
+            _install_birdnet(
+                package_region,
+                bundle,
+                model_directory,
+                force,
+                progress_callback,
+                cancellation_callback,
+            )
+            continue
         if not force and _has_bundle_files(model_directory, bundle):
             if (previous_manifest is None and bundle.name != "birdcode") or (
                 previous_manifest is not None
@@ -257,26 +269,98 @@ def download_and_extract(
             _report(progress_callback, "validate", str(extract_directory))
             validator(staging_directory)
         _check_cancelled(cancellation_callback)
-        previous_directory = extract_directory.with_name(
-            f".{extract_directory.name}-previous"
-        )
-        if previous_directory.exists():
-            shutil.rmtree(previous_directory)
-        if extract_directory.exists():
-            extract_directory.replace(previous_directory)
-        try:
-            staging_directory.replace(extract_directory)
-        except Exception:
-            if previous_directory.exists() and not extract_directory.exists():
-                previous_directory.replace(extract_directory)
-            raise
-        if previous_directory.exists():
-            shutil.rmtree(previous_directory)
+        _replace_model_directory(staging_directory, extract_directory)
         logging.info("Extracted to %s", extract_directory)
     finally:
         archive_path.unlink(missing_ok=True)
         if staging_directory.exists():
             shutil.rmtree(staging_directory)
+
+
+def _replace_model_directory(staging_directory: Path, extract_directory: Path) -> None:
+    # Keep the previous directory in a unique sibling until activation succeeds.
+    backup = Path(
+        tempfile.mkdtemp(
+            prefix=f".{extract_directory.name}-backup-", dir=extract_directory.parent
+        )
+    )
+    previous_directory = backup / "previous"
+    try:
+        if extract_directory.exists():
+            extract_directory.replace(previous_directory)
+        try:
+            staging_directory.replace(extract_directory)
+        except BaseException:
+            if previous_directory.exists() and not extract_directory.exists():
+                previous_directory.replace(extract_directory)
+            raise
+        shutil.rmtree(backup)
+    finally:
+        # A failed rollback leaves the previous model available for recovery.
+        if backup.exists() and not previous_directory.exists():
+            backup.rmdir()
+
+
+def _install_birdnet(
+    region: PackageRegion,
+    bundle: ModelBundle,
+    directory: Path,
+    force: bool,
+    progress_callback: ProgressCallback | None,
+    cancellation_callback: CancellationCallback | None,
+) -> None:
+    from hawkears.core.model_modes import validate_birdnet_snapshot
+
+    mapping = json.loads(
+        package_resources(region).joinpath("data", "birdnet-mapping.json").read_bytes()
+    )
+    source = mapping["birdnet"]
+    checkpoint, labels, terms = bundle.required_files
+    if (source["checkpoint"], source["labels_file"], source["checkpoint_sha256"]) != (
+        checkpoint,
+        labels,
+        bundle.sha256,
+    ):
+        raise ValueError("BirdNET release and packaged regional mapping disagree")
+
+    def validate(path: Path) -> None:
+        _check_cancelled(cancellation_callback)
+        if _sha256(path / terms, cancellation_callback) != BIRDNET_TERMS_SHA256:
+            raise ValueError(
+                "BirdNET terms of use failed their SHA-256 integrity check"
+            )
+        validate_birdnet_snapshot(path / checkpoint, path / labels, mapping)
+        _check_cancelled(cancellation_callback)
+
+    if not force:
+        try:
+            validate(directory)
+        except (OSError, ValueError):
+            pass
+        else:
+            _report(progress_callback, "models-skipped", bundle.name)
+            return
+
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=f".{directory.name}-", dir=directory.parent
+    ) as temporary:
+        staging = Path(temporary)
+        for name in (terms, labels, checkpoint):
+            _check_cancelled(cancellation_callback)
+            url = f"{bundle.url}/files/{urllib.parse.quote(name)}?download=1"
+            _report(progress_callback, "models", url)
+            logging.info("Downloading %s ...", url)
+            _download_archive(
+                url,
+                staging / name,
+                reporthook=_download_reporter(
+                    url, progress_callback, cancellation_callback
+                ),
+            )
+        _report(progress_callback, "validate", str(directory))
+        validate(staging)
+        _replace_model_directory(staging, directory)
 
 
 def _download_archive(url: str, destination: Path, *, reporthook) -> None:
@@ -482,13 +566,17 @@ def _select_bundles(
     archive: Path | None,
     digest: str | None,
 ) -> tuple[ModelBundle, ...]:
-    if models not in {"hawkears", "birdcode", "both"}:
+    if models not in {"hawkears", "birdcode", "birdnet", "both"}:
         raise ValueError(f"Invalid model selection: {models}")
-    if models == "hawkears":
+    if models in {"hawkears", "birdnet"}:
         if archive is not None or digest is not None:
             raise ValueError(
                 "BirdCODE archive options require --models birdcode or both."
             )
+        if models == "birdnet":
+            if region.birdnet_bundle is None:
+                raise ValueError("No BirdNET release is configured")
+            return (region.birdnet_bundle,)
         return region.bundles
 
     if archive is None:

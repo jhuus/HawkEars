@@ -455,3 +455,92 @@ def test_hosted_bundle_configuration_uses_same_dual_scope_validation(
     manifest = json.loads((root / "data/models.json").read_bytes())
     assert manifest["bundles"]["birdcode"]["version"] == "dual-scope-v1"
     assert manifest["bundles"]["birdcode"]["scopes"] == ["canada", "global"]
+
+
+def test_birdnet_install_verifies_both_files_and_preserves_previous_install(
+    tmp_path, monkeypatch
+):
+    from dataclasses import replace
+    from urllib.parse import unquote, urlsplit
+
+    region = initializer.default_package_region()
+    bundle = region.birdnet_bundle
+    checkpoint, labels, terms = bundle.required_files
+    fixture_files = {
+        checkpoint: b"test checkpoint",
+        labels: b"idx;id;sci_name\n0;1;Geothlypis trichas\n",
+        terms: b"test terms",
+    }
+    source = {
+        "checkpoint": checkpoint,
+        "labels_file": labels,
+        "checkpoint_sha256": sha256(fixture_files[checkpoint]).hexdigest(),
+        "labels_sha256": sha256(fixture_files[labels]).hexdigest(),
+    }
+    resources = tmp_path / "resources"
+    (resources / "data").mkdir(parents=True)
+    (resources / "data/birdnet-mapping.json").write_text(
+        json.dumps(
+            {
+                "birdnet": source,
+                "classes": {
+                    "COYE": {
+                        "enabled": True,
+                        "labels": [
+                            {
+                                "index": 0,
+                                "id": 1,
+                                "scientific_name": "Geothlypis trichas",
+                            }
+                        ],
+                    }
+                },
+            }
+        )
+    )
+    region = replace(
+        region, birdnet_bundle=replace(bundle, sha256=source["checkpoint_sha256"])
+    )
+    monkeypatch.setattr(initializer, "default_package_region", lambda: region)
+    monkeypatch.setattr(initializer, "package_resources", lambda _: resources)
+    monkeypatch.setattr(
+        initializer, "BIRDNET_TERMS_SHA256", sha256(fixture_files[terms]).hexdigest()
+    )
+
+    downloaded = []
+
+    def download(url, path, *, reporthook):
+        assert url.startswith(f"{bundle.url}/files/")
+        name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+        downloaded.append(name)
+        path.write_bytes(fixture_files[name])
+
+    monkeypatch.setattr(initializer, "_download_archive", download)
+    root = tmp_path / "run"
+    (root / "data").mkdir(parents=True)
+    manifest = root / "data/models.json"
+    existing = {"birdcode": {"version": "1.0.0"}}
+    manifest.write_text(json.dumps({"package_region": "canada", "bundles": existing}))
+    result = CliRunner().invoke(
+        _init._init_cmd, ["--dest", str(root), "--models", "birdnet"]
+    )
+    assert result.exit_code == 0, result.output
+    assert downloaded == [terms, labels, checkpoint]
+    assert (
+        json.loads(manifest.read_bytes())["bundles"]["birdcode"] == existing["birdcode"]
+    )
+    directory = root / bundle.default_directory
+    assert {
+        path.name: path.read_bytes() for path in directory.iterdir()
+    } == fixture_files
+
+    downloaded.clear()
+    initializer.initialize(root, models="birdnet")
+    assert not downloaded
+
+    before = manifest.read_bytes()
+    fixture_files[labels] = b"invalid labels"
+    with pytest.raises(ValueError, match="does not match the regional mapping"):
+        initializer.initialize(root, models="birdnet", force=True)
+    assert (directory / labels).read_bytes() != fixture_files[labels]
+    assert manifest.read_bytes() == before

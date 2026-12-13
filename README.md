@@ -112,6 +112,14 @@ regional archives and the private Linux transfer ZIP do not contain both scopes.
 See [the packaging notes](packaging/birdcode/README.md) for preparation,
 development installation and publication details.
 
+### Installing BirdNET for the CLI
+
+Run `hawkears init --models birdnet` to download BirdNET+ Preview 3.1 from
+Zenodo. Use `--model-mode bn` to analyze with BirdNET, or `--model-mode bc+bn`
+if you have also installed BirdCODE. See the
+[BirdNET model guide](region-data/canada/README.md#birdnet-preview-31) for
+model and attribution details.
+
 ### Launching the GUI
 
 You can launch the GUI from the command-line on Windows, macOS or Linux as follows:
