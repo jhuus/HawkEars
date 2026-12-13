@@ -17,12 +17,33 @@ The model archive belongs with release assets. The license files in
 For the local loader wheel, start from Earth Species Project's
 `sound-event-detection` commit `617c6408fdd1b56c3873ef2d17006ffbaee61783`.
 Apply [the offline loader patch](sound-event-detection-offline.patch) in that
-source tree. Set the wheel build's version in `pyproject.toml` to
+source tree with `git apply --ignore-space-change /path/to/HawkEars/packaging/birdcode/sound-event-detection-offline.patch`
+(the option accommodates Windows line endings). Set the wheel build's version in `pyproject.toml` to
 `0.1.0+hawkears.1` to distinguish it from the upstream wheel, then build with
 `uv build --wheel`. The upstream license is included in the resulting wheel.
-With that wheel in the current directory, pass the local requirements file to
-`python -m pip install -r /path/to/HawkEars/requirements-birdcode.txt`. For
-development, add `-e /path/to/HawkEars -e /path/to/BriteKit` to that command.
+Publish the patched wheel alongside the model ZIP and checksum. Keep the
+wheel version, HawkEars extra, CLI error message and requirements file in sync.
+The normal index installation needs a released HawkEars with the extra and
+BriteKit 2.0.0b2 or a compatible later build.
+
+For a preview before those packages are published, build both checkouts with
+`uv build --wheel` in each repository. Put the three wheels in an empty directory.
+From the HawkEars repository root, create a ZIP containing the three wheels,
+the [user instructions](INSTALL.md) and a requirements file referencing the
+exact local filenames:
+
+```
+python packaging/birdcode/package_cli.py /path/to/wheels HawkEars-BirdCODE-CLI-preview.zip
+```
+
+Test the extracted archive in a fresh Python 3.12
+environment with `python -m pip install -r requirements-birdcode.txt` and
+`python -m pip check`. For editable development, run the following from the
+loader wheel directory using the **repository** requirements file:
+
+```sh
+python -m pip install -e /path/to/HawkEars -e /path/to/BriteKit -r /path/to/HawkEars/requirements-birdcode.txt
+```
 
 Install into a fresh data root, then run inference from that directory:
 

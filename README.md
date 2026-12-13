@@ -60,7 +60,7 @@ HawkEars can use a [CUDA-compatible NVIDIA GPU](https://developer.nvidia.com/cud
 
 To install the GUI on Windows, run [this installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe). Launch HawkEars using its shortcut; the first launch will ask where to store model data and download the required resources. See the [GUI guide](GUI.md) for the project workflow. Note that the Windows installer does not install the CLI or API - just the GUI.
 
-For a pip installation on Windows, macOS or Linux, use a virtual environment, such as a [Python venv](https://docs.python.org/3/library/venv.html). Once you have the environment set up, install HawkEars using pip (this installs the CLI, GUI and API):
+For a pip installation on Windows, macOS or Linux, use a [virtual environment](https://docs.python.org/3/library/venv.html) with Python 3.11 or newer. For BirdCODE, use Python 3.12 and follow the [BirdCODE installation instructions](#installing-birdcode-for-the-cli). For a standard installation including the CLI, GUI and API, run:
 
 ```
 pip install hawkears
@@ -82,7 +82,32 @@ hawkears init
 ```
 This creates and populates several directories under the current working directory, and downloads the model checkpoint files. For an upgrade, this replaces the old model checkpoint files with new ones. Use `--dest <path>` to specify an alternative location, then change to that directory before running CLI analysis.
 
-To preview BirdCODE from a local model bundle, install the compatible loader wheel in the HawkEars environment. Keep the ZIP and its `.sha256` file together, then run:
+### Installing BirdCODE for the CLI
+
+BirdCODE-only and combined modes require Python 3.12 or newer. Use a fresh
+environment to avoid changing packages in another project. For example, on Windows
+in Command Prompt, run `py -3.12 -m venv .venv` and then `.venv\Scripts\activate.bat`.
+On macOS or Linux, run `python3.12 -m venv .venv` and then `source .venv/bin/activate`.
+
+Use the patched `sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl`
+provided with the BirdCODE release materials. It lets the model read its local
+ConvNeXt configuration offline. The extra pins this build, so pip also needs
+the wheel file. From the directory containing it, run:
+
+```
+python -m pip install --upgrade pip
+python -m pip install "hawkears[birdcode]" ./sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl
+python -m pip check
+```
+
+For a preview distributed with local HawkEars and BriteKit wheels, use the
+included requirements file instead of the second command. Run
+`python -m pip install -r requirements-birdcode.txt` from the extracted folder.
+If using source checkouts, see [development installation](packaging/birdcode/README.md).
+
+The model files are separate. In your working directory, keep the model ZIP
+and its matching `.zip.sha256` sidecar together and run the following commands.
+Skip initialization if this directory already contains the same BirdCODE model.
 
 ```
 hawkears init --models birdcode --birdcode-archive /path/to/birdcode-canada-v3.zip
@@ -90,6 +115,8 @@ hawkears analyze recordings -o results --model-mode birdcode
 ```
 
 Use `--models both` to also download the regular HawkEars checkpoints. See [the BirdCODE packaging notes](packaging/birdcode/README.md) for the local build and the [model modes guide](region-data/canada/README.md) for combined-mode usage.
+
+### Launching the GUI
 
 You can launch the GUI from the command-line on Windows, macOS or Linux as follows:
 ```

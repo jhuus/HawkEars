@@ -1,5 +1,6 @@
 from click.testing import CliRunner
 import signal
+from britekit.core.exceptions import InferenceError
 
 from hawkears.cli import cli
 from hawkears.commands._analyze import _validate_label_length_limits
@@ -105,6 +106,18 @@ def test_analyze_accepts_full_model_names_and_abbreviations(tmp_path, monkeypatc
         )
         assert result.exit_code == 0, result.output
         assert calls.pop() == expected
+
+
+def test_missing_birdcode_loader_reports_install_command(tmp_path, monkeypatch):
+    def missing_loader(*args, **kwargs):
+        assert kwargs["raise_errors"]
+        raise InferenceError("BirdCODE requires sound-event-detection.")
+
+    monkeypatch.setattr("hawkears.commands._analyze.analyze", missing_loader)
+    result = CliRunner().invoke(cli, ["analyze", str(tmp_path), "--model-mode", "bc"])
+    assert result.exit_code == 1
+    assert 'python -m pip install "hawkears[birdcode]"' in result.output
+    assert "sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl" in result.output
 
 
 def test_analyze_forwards_minimum_label_length(tmp_path, monkeypatch):

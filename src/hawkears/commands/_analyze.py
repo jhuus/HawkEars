@@ -634,9 +634,20 @@ def _analyze_cmd(
             max_label_length=max_label_length,
             min_label_length=min_label_length,
             model_mode=model_mode,
+            raise_errors=True,
             cancellation_callback=cancel_requested.is_set,
             skip_unreadable=os.path.isdir(input_path) and not top,
         )
+    except (InferenceError, ValueError) as exc:
+        message = str(exc)
+        if "sound-event-detection" in message:
+            message += (
+                "\nUse Python 3.12+ and download the patched loader wheel from "
+                "the HawkEars release. From its directory run:\n"
+                'python -m pip install "hawkears[birdcode]" '
+                "./sound_event_detection-0.1.0+hawkears.1-py3-none-any.whl"
+            )
+        raise click.ClickException(message) from exc
     finally:
         signal.signal(signal.SIGINT, previous_sigint_handler)
 
