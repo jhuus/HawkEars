@@ -345,3 +345,28 @@ def test_indexed_training_store_is_supported(inputs, tmp_path, monkeypatch):
     np.testing.assert_array_equal(result["segment_ids"][:], [22, 11])
     assert result["source"]["hash_method"] == "sha256-file-map-v1"
     assert result["frame_probabilities"].shape == (2, 2, 2)
+
+
+def test_selected_columns_keep_all_rows_and_remap_positive_stats(
+    inputs, tmp_path, monkeypatch
+):
+    source, db, _, cfg = inputs
+    data = pickle.loads(source.read_bytes())
+    data.update(class_codes=["A", "mammal", "B"], spec_class_indexes=[[1], [2]])
+    source.write_bytes(pickle.dumps(data))
+    classes = tmp_path / "birds.csv"
+    classes.write_text("Code\nB\nA\n")
+    _fake_models(monkeypatch, cfg)
+    output = tmp_path / "targets"
+    command.teacher_targets(
+        str(source),
+        str(output),
+        db_path=str(db),
+        model_mode="he+bc",
+        classes_path=str(classes),
+    )
+    target = read_store(str(output), "teacher-targets")
+    assert target["class_codes"] == ["B", "A"]
+    assert target["segment_ids"][:].tolist() == [22, 11]
+    assert target["frame_probabilities"].shape == (2, 2, 2)
+    assert set(target["teacher"]["positive_target_stats"]) == {"B"}

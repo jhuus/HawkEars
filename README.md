@@ -156,7 +156,10 @@ missing links/files without loading models, decoding audio, or creating output.
 It checks recording IDs against the store when available. Run from the directory
 where relative recording paths stored in the database resolve correctly.
 
-The store determines output class and segment order; `--classes` is unnecessary.
+By default the output follows the training store class order. Pass `--classes`
+to select output columns in CSV `Code` order. Every segment keeps its original ID
+and row order, including segments labeled with an unselected class. BriteKit maps
+the teacher columns to student classes by code during multi-label training.
 HawkEars uses stored spectrograms, which must match its checkpoint source
 representation. BirdCODE (and BirdNET, when selected) uses database offsets to
 score the corresponding audio clips, padding recording boundaries with silence.

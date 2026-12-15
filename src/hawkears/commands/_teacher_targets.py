@@ -3,6 +3,7 @@
 from collections import defaultdict
 from contextlib import ExitStack, closing
 from copy import deepcopy
+import csv
 import logging
 import math
 from pathlib import Path
@@ -212,6 +213,20 @@ def _fingerprints(paths):
     return [{"path": str(path), "sha256": _sha256(path)} for path in paths]
 
 
+class _SelectedLabels:
+    """Translate sparse positive labels without materializing the training store."""
+
+    def __init__(self, labels, columns):
+        self.labels = labels
+        self.columns = {source: target for target, source in enumerate(columns)}
+
+    def __len__(self):
+        return len(self.labels)
+
+    def __getitem__(self, row):
+        return [self.columns[i] for i in self.labels[row] if i in self.columns]
+
+
 def teacher_targets(
     train_pickle_path: str,
     output_path: str | None = None,
@@ -226,9 +241,11 @@ def teacher_targets(
     hard: float | None = None,
     lse_temp: float = 0.5,
     dry_run: bool = False,
+    classes_path: str | None = None,
 ) -> None:
     """Generate segment and frame targets in training-store class/segment order.
 
+    --classes selects output columns in CSV Code order. All segment IDs are retained.
     HawkEars scores stored spectrograms. External families score matching audio
     clips resolved through the BriteKit training database, with zero padding at
     recording boundaries. Species weights combine regionally calibrated frame scores; occurrence filters, heuristics and detection cutoffs are omitted.
@@ -270,6 +287,18 @@ def teacher_targets(
         raise ValueError("Training class codes must be nonempty strings")
     if len(set(codes)) != len(codes):
         raise ValueError("Training class codes must be unique")
+    if classes_path is not None:
+        with open(classes_path, newline="", encoding="utf-8-sig") as stream:
+            reader = csv.DictReader(stream)
+            if "Code" not in (reader.fieldnames or []):
+                raise ValueError("Classes CSV requires a Code column")
+            selected = [(row["Code"] or "").strip() for row in reader]
+        if not selected or not all(selected) or len(set(selected)) != len(selected):
+            raise ValueError("Classes CSV requires unique, nonempty class codes")
+        unknown = sorted(set(selected) - set(codes))
+        if unknown:
+            raise ValueError(f"Classes missing from training store: {unknown}")
+        codes = selected
     if ids.ndim != 1 or ids.dtype.kind not in "iu" or not len(ids):
         raise ValueError("Training data requires nonempty integer segment IDs")
     if len(np.unique(ids)) != len(ids) or len(specs) != len(ids):
@@ -287,7 +316,7 @@ def teacher_targets(
             ids,
             recording_ids,
             labels=data.get("spec_class_indexes"),
-            codes=codes,
+            codes=data["class_codes"],
         )
         if db_path
         else {}
@@ -414,7 +443,11 @@ def _generate(
     # Grouping avoids repeated decoding while writing rows in the original store order.
     jobs = groups.items() if external else [(None, [(i, 0) for i in range(len(ids))])]
     labels = data.get("spec_class_indexes")
-    stats = TeacherTargetStats(codes, labels, len(ids))
+    stats_labels = labels
+    training_codes = list(data["class_codes"])
+    if labels is not None and training_codes != codes:
+        stats_labels = _SelectedLabels(labels, [training_codes.index(c) for c in codes])
+    stats = TeacherTargetStats(codes, stats_labels, len(ids))
     seen_classes = set()
     completed = 0
     for path, rows in jobs:
@@ -426,7 +459,7 @@ def _generate(
                 _log_species(
                     "Generating targets",
                     labels,
-                    codes,
+                    training_codes,
                     seen_classes,
                     row,
                     position,
@@ -528,6 +561,12 @@ def _generate(
     "output_path",
     type=click.Path(file_okay=False),
     help="New indexed teacher-target store; required except with --dry-run.",
+)
+@click.option(
+    "--classes",
+    "classes_path",
+    type=click.Path(exists=True, dir_okay=False),
+    help="CSV with a Code column selecting teacher outputs.",
 )
 @click.option("--model-mode", help="Model families, e.g. hawkears+birdcode (he+bc).")
 @click.option("-c", "--cfg", "cfg_path", type=click.Path(exists=True, dir_okay=False))
