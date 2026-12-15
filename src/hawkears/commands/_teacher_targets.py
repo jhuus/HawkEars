@@ -305,6 +305,7 @@ def _generate(
 ):
     import numpy as np
     from britekit.commands._teacher_targets import _source_fingerprint
+    from britekit.core.teacher_target_stats import TeacherTargetStats
     from britekit.core.audio import decode_audio
     from britekit.core.convert_pickles import _manifest, _save
     from hawkears.core.model_modes import (
@@ -375,6 +376,7 @@ def _generate(
     )
     # Grouping avoids repeated decoding while writing rows in the original store order.
     jobs = groups.items() if external else [(None, [(i, 0) for i in range(len(ids))])]
+    stats = TeacherTargetStats(codes, data.get("spec_class_indexes"), len(ids))
     completed = 0
     for path, rows in jobs:
         decoded = decode_audio(path) if external else None
@@ -429,6 +431,7 @@ def _generate(
             pooled = _pool_segment(values, lse_temp)
             segments[indexes] = pooled >= hard if hard is not None else pooled
             frames[indexes] = values >= hard if hard is not None else values
+            stats.update(indexes, segments[indexes], frames[indexes])
             completed += len(chunk)
             logging.info("Teacher targets: %d/%d segments", completed, len(ids))
     _save(directory, "segment_ids", ids)
@@ -438,6 +441,7 @@ def _generate(
         "source": _source_fingerprint(source),
         "teacher": {
             "model_mode": "+".join(families),
+            "positive_target_stats": stats.summary(),
             **ensemble_metadata(families, codes),
             "calibration": parameters,
             "mappings": mappings,

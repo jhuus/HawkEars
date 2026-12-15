@@ -27,6 +27,7 @@ def inputs(tmp_path, monkeypatch):
         spec_values=[b"two", b"one"],
         spec_segment_ids=[22, 11],
         spec_recording_ids=[7, 7],
+        spec_class_indexes=[[1], [0, 1]],
     )
     source.write_bytes(pickle.dumps(data))
     audio = tmp_path / "audio.wav"
@@ -204,6 +205,10 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     np.testing.assert_allclose(
         result["probabilities"][:], pooled if hard is None else pooled >= hard
     )
+    stats = result["teacher"]["positive_target_stats"]
+    assert stats["B"]["positive_segments"] == 1
+    assert stats["A"]["positive_segments"] == 2
+    assert stats["A"]["frame_max"] == result["frame_probabilities"][0, 1].max()
     assert len(decodes) == 1
     np.testing.assert_array_equal(calls[0], [[4, 5, 6, 7]])
     np.testing.assert_array_equal(calls[1], [[0, 1, 2, 3]])
