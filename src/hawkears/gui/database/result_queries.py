@@ -124,7 +124,6 @@ def result_location(
     return "—"
 
 
-SortKey = tuple[str | float | int, ...]
 _LOCATION = "result_location(location_name, region_code, latitude, longitude)"
 _DATE = "coalesce(substr(recorded_at, 1, 10), '—')"
 _STATE = """CASE WHEN queue_state = 'skipped' THEN 'skipped'
@@ -213,8 +212,6 @@ class ResultPage:
     species: tuple[str, ...]
     total: int
     offset: int
-    first_key: SortKey | None
-    last_key: SortKey | None
 
 
 @dataclass(frozen=True)
@@ -257,69 +254,90 @@ def detected_species(path: Path, run_id: int, cancel: Event) -> tuple[str, ...]:
         db.close()
 
 
-def fetch_page(
-    path: Path,
-    query: ResultQuery,
-    size: int,
-    offset: int,
-    cancel: Event,
-    *,
-    anchor: SortKey | None = None,
-    backwards: bool = False,
-    previous: ResultPage | None = None,
-) -> ResultPage:
-    source, source_params = query.source()
-    sort_keys = query.sort_keys
-    db = _open_query(path, query, cancel)
-    try:
-        db.execute("BEGIN")
-        if previous is None:
-            species = _species(db, source, source_params)
-            if query.species is not None and query.species not in species:
-                query = replace(query, species=None)
-            matches, match_params = query.matches()
-            total = db.execute(
-                f"SELECT count(*) FROM ({source}) WHERE {matches}",
-                (*source_params, *match_params),
-            ).fetchone()[0]
-            # Refreshing a page after edits may shrink the result set.
-            offset = min(offset, ((max(total, 1) - 1) // size) * size)
-        else:
-            total, species = previous.total, previous.species
-            matches, match_params = query.matches()
+class ResultsPager:
+    """Cache ordered IDs on disk and read each page in a fresh snapshot."""
 
-        where_params = (*source_params, *match_params)
-        ascending = query.ascending != backwards
-        direction = "ASC" if ascending else "DESC"
-        order = ", ".join(f"{key} {direction}" for key in sort_keys)
-        if anchor is not None:
-            operator = ">" if ascending else "<"
-            placeholders = ", ".join("?" for _ in anchor)
-            matches += f" AND ({', '.join(sort_keys)}) {operator} ({placeholders})"
-            where_params += anchor
-        key_fields = ", ".join(f"{key} AS key_{i}" for i, key in enumerate(sort_keys))
-        rows = db.execute(
-            f"""SELECT result.*, {key_fields} FROM ({source}) AS result
-                WHERE {matches} ORDER BY {order} LIMIT ? OFFSET ?""",
-            (*where_params, size, offset if anchor is None else 0),
-        ).fetchall()
-        if backwards:
-            rows.reverse()
+    def __init__(self) -> None:
+        self._db: sqlite3.Connection | None = None
+        self._path: Path | None = None
+        self._query: ResultQuery | None = None
+        self._version: int | None = None
+        self._species: tuple[str, ...] = ()
+        self._total = 0
 
-        def key(row: sqlite3.Row) -> SortKey:
-            return tuple(row[f"key_{i}"] for i in range(len(sort_keys)))
+    def close(self) -> None:
+        if self._db is not None:
+            self._db.close()
+            self._db = None
+        self._version = None
 
-        return ResultPage(
-            [result_from_row(row) for row in rows],
-            {row["detection_id"] for row in rows if row["queue_state"] == "skipped"},
-            species,
-            total,
-            offset,
-            key(rows[0]) if rows else None,
-            key(rows[-1]) if rows else None,
-        )
-    finally:
-        db.close()
+    def fetch(
+        self,
+        path: Path,
+        query: ResultQuery,
+        size: int,
+        offset: int,
+        cancel: Event,
+        *,
+        focus_id: int | None = None,
+    ) -> ResultPage:
+        if self._db is None or (path, query) != (self._path, self._query):
+            self.close()
+            self._db = _open_query(path, query, cancel)
+            self._path, self._query = path, query
+        db = self._db
+        db.set_progress_handler(cancel.is_set, 1000)
+        source, params = query.source()
+        try:
+            db.execute("BEGIN")
+            version = db.execute("PRAGMA main.data_version").fetchone()[0]
+            if version != self._version:
+                self._species = _species(db, source, params)
+                if query.species is not None and query.species not in self._species:
+                    query = replace(query, species=None)
+                matches, match_params = query.matches()
+                direction = "ASC" if query.ascending else "DESC"
+                order = ", ".join(f"{key} {direction}" for key in query.sort_keys)
+                db.execute("DROP TABLE IF EXISTS temp.result_order")
+                db.execute("""CREATE TEMP TABLE result_order (
+                    ordinal INTEGER PRIMARY KEY, detection_id INTEGER UNIQUE
+                )""")
+                self._total = db.execute(
+                    f"""INSERT INTO result_order (detection_id)
+                        SELECT detection_id FROM ({source}) WHERE {matches}
+                        ORDER BY {order}""",
+                    (*params, *match_params),
+                ).rowcount
+                self._version = version
+            if focus_id is not None:
+                row = db.execute(
+                    "SELECT ordinal FROM result_order WHERE detection_id = ?",
+                    (focus_id,),
+                ).fetchone()
+                if row is not None:
+                    offset = (row[0] - 1) // size * size
+            offset = min(offset, (max(self._total, 1) - 1) // size * size)
+            # The ordinal range is the outer loop. Each row resolves its details
+            # by primary key, regardless of its position or the selected sort.
+            rows = db.execute(
+                f"""SELECT result.* FROM result_order AS page
+                    CROSS JOIN ({source}) AS result
+                    WHERE page.ordinal BETWEEN ? AND ?
+                      AND result.detection_id = page.detection_id
+                    ORDER BY page.ordinal""",
+                (*params, offset + 1, offset + size),
+            ).fetchall()
+            db.commit()
+            return ResultPage(
+                [result_from_row(row) for row in rows],
+                {row["detection_id"] for row in rows if row["queue_state"] == "skipped"},
+                self._species,
+                self._total,
+                offset,
+            )
+        except Exception:
+            self.close()
+            raise
 
 
 class ReviewSequence:

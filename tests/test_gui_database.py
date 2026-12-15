@@ -14,12 +14,44 @@ from hawkears.gui.database.records import (
     SpeciesDefinition,
     SpeciesSource,
 )
-from hawkears.gui.database.result_queries import ResultQuery, ReviewSequence
+from hawkears.gui.database.result_queries import ResultQuery, ResultsPager, ReviewSequence
 from hawkears.gui.database.schema import schema_version
 
 
 def create_project(tmp_path: Path) -> ProjectDatabase:
     return ProjectDatabase.create(tmp_path / "survey.hawkears", "Wetland Survey")
+
+
+def test_results_paging_tracks_committed_changes(tmp_path: Path):
+    database = create_project(tmp_path)
+    species = database.species.add("Marsh Wren")
+    recording = database.recordings.add(tmp_path / "dawn.wav")
+    run_id = database.analysis.create_run(
+        "test", {}, species_ids=[species.id], recording_ids=[recording.id]
+    )
+    item_id = database.analysis.item_ids(run_id)[recording.id]
+
+    def add(index):
+        return database.detections.create_inferred(
+            recording.id, item_id, species.id, index * 1000, (index + 1) * 1000, 0.9
+        ).id
+
+    ids = [add(index) for index in range(3)]
+    query = ResultQuery(run_id=run_id, review_state="unreviewed")
+    with closing(ResultsPager()) as pager:
+        def check_page(offset, expected_offset, total, expected_ids):
+            page = pager.fetch(database.path, query, 2, offset, Event())
+            assert (page.offset, page.total) == (expected_offset, total)
+            assert [row.detection_id for row in page.detections] == expected_ids
+
+        check_page(0, 0, 3, ids[:2])
+        ids.extend([add(3), add(4)])
+        check_page(2, 2, 5, ids[2:4])
+        check_page(4, 4, 5, ids[4:])
+        check_page(2, 2, 5, ids[2:4])
+        for detection_id in ids[:4]:
+            database.detections.set_review(detection_id, ReviewVerdict.CORRECT)
+        check_page(4, 0, 1, ids[4:])
 
 
 def test_create_and_open_project(tmp_path: Path):

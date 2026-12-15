@@ -82,14 +82,26 @@ def test_review_next_without_saving_and_stable_session_position(
         assert page.position.text() == "Detection 2 of 3 in this review session"
         assert database.detections.get_result(ids[0]).review_verdict is None
         assert database.detections.get_result(ids[0]).review_notes == ""
+        window.nav_buttons[2].click()
+        wait_for(lambda: displayed_ids(window) == [ids[1]])
+        assert window.results_page.table.currentRow() == 0
+        window._show_page(4)
         page.previous_button.click()
         wait_for(lambda: page._detection_id == ids[0])
+        window.nav_buttons[2].click()
+        wait_for(lambda: displayed_ids(window) == [ids[0]])
+        window._show_page(4)
         assert page.notes.toPlainText() == ""
         assert page.verdict_group.checkedButton() is None
         page.correct_button.click()
         page.save_button.click()
         wait_for(lambda: page._detection_id == ids[1])
         assert page.position.text() == "Detection 2 of 3 in this review session"
+        window.nav_buttons[2].click()
+        wait_for(lambda: window.results_page.open_button.isEnabled())
+        assert displayed_ids(window) == [ids[1]]
+        assert window.results_page.count.text() == "1–1 of 2 detections"
+        window._show_page(4)
         page.previous_button.click()
         wait_for(lambda: page._detection_id == ids[0])
         page.uncertain_button.click()

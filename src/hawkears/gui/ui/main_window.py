@@ -107,9 +107,7 @@ from hawkears.gui.database.result_queries import (
     ResultPage,
     ResultQuery,
     ReviewPosition,
-    SortKey,
     detected_species,
-    fetch_page,
     result_location,
 )
 from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
@@ -148,7 +146,7 @@ from hawkears.gui.ui.species_dialog import SpeciesDialog
 logger = logging.getLogger(__name__)
 
 PROJECT_URL = "https://github.com/jhuus/HawkEars"
-RESULTS_PAGE_SIZE = 250
+RESULTS_PAGE_SIZE = 10_000
 
 
 def playback_progress_us(
@@ -4613,8 +4611,14 @@ class MainWindow(QMainWindow):
             if self._review_task is not None:
                 self._clear_review()
             self.review_page._stop_playback()
-        if index == 3 and self._results_dirty:
-            self._refresh_results_page()
+        if index == 3:
+            focus_id = (
+                self._review_position.detection_id
+                if self.pages.currentIndex() == 4 and self._review_position is not None
+                else None
+            )
+            if self._results_dirty or focus_id is not None:
+                self._refresh_results_page(focus_id)
         self.pages.setCurrentIndex(index)
         if index > 0:
             self.nav_buttons[index - 1].setChecked(True)
@@ -4849,6 +4853,7 @@ class MainWindow(QMainWindow):
         self._request_results_page()
 
     def _reset_results_page(self) -> None:
+        self._results_loader.reset_pages()
         self._results_filter_timer.stop()
         if self._page_task is not None:
             self._page_task.cancel.set()
@@ -4874,23 +4879,15 @@ class MainWindow(QMainWindow):
         page = self._result_page
         if page is None:
             return
-        backwards = direction < 0
-        anchor = page.first_key if backwards else page.last_key
-        if anchor is not None:
-            self._request_results_page(
-                offset=max(0, page.offset + direction * RESULTS_PAGE_SIZE),
-                anchor=anchor,
-                backwards=backwards,
-                previous=page,
-            )
+        self._request_results_page(
+            offset=max(0, page.offset + direction * RESULTS_PAGE_SIZE),
+        )
 
     def _request_results_page(
         self,
         *,
         offset: int = 0,
-        anchor: SortKey | None = None,
-        backwards: bool = False,
-        previous: ResultPage | None = None,
+        focus_id: int | None = None,
     ) -> None:
         self._results_filter_timer.stop()
         if self._database is None:
@@ -4905,19 +4902,12 @@ class MainWindow(QMainWindow):
         path = self._database.path
         query = self.results_page.result_query()
         self._results_dirty = False
-        selected_id = self.results_page.selected_or_first_visible_detection_id()
+        selected_id = focus_id
+        if selected_id is None:
+            selected_id = self.results_page.selected_or_first_visible_detection_id()
         self.results_page.set_loading()
-        self._page_task = self._results_loader.submit(
-            lambda _, cancel: fetch_page(
-                path,
-                query,
-                RESULTS_PAGE_SIZE,
-                offset,
-                cancel,
-                anchor=anchor,
-                backwards=backwards,
-                previous=previous,
-            ),
+        self._page_task = self._results_loader.submit_page(
+            path, query, RESULTS_PAGE_SIZE, offset, focus_id,
             lambda page: self._results_page_ready(page, selected_id),
             self._results_page_failed,
         )
@@ -4935,11 +4925,11 @@ class MainWindow(QMainWindow):
             self.tr("Could not load detections: %1").replace("%1", message)
         )
 
-    def _refresh_results_page(self) -> None:
+    def _refresh_results_page(self, focus_id: int | None = None) -> None:
         assert self._database is not None
         self.results_page.configure_queues(self._database.review_queues.list_queues())
         offset = self._result_page.offset if self._result_page else 0
-        self._request_results_page(offset=offset)
+        self._request_results_page(offset=offset, focus_id=focus_id)
 
     def _load_queue_results(
         self,

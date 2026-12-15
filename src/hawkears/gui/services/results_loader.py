@@ -7,7 +7,7 @@ from threading import Event
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
-from hawkears.gui.database.result_queries import ReviewSequence
+from hawkears.gui.database.result_queries import ResultsPager, ReviewSequence
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ class _Worker(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.sequence = ReviewSequence()
+        self.pager = ResultsPager()
 
     @Slot(object)
     def execute(self, task: QueryTask) -> None:
@@ -42,6 +43,7 @@ class _Worker(QObject):
     @Slot()
     def shutdown(self) -> None:
         self.sequence.close()
+        self.pager.close()
         QThread.currentThread().quit()
 
 
@@ -66,6 +68,20 @@ class ResultsLoader(QObject):
         self._tasks.add(task)
         self.requested.emit(task)
         return task
+
+    def submit_page(self, path, query, size, offset, focus_id, completed, failed):
+        return self.submit(
+            lambda _, cancel: self._worker.pager.fetch(
+                path, query, size, offset, cancel, focus_id=focus_id
+            ),
+            completed,
+            failed,
+        )
+
+    def reset_pages(self) -> None:
+        self.submit(
+            lambda _, cancel: self._worker.pager.close(), lambda _: None, logger.error
+        )
 
     @Slot(object, object, object)
     def _finished(self, task: QueryTask, result: object, error: str | None) -> None:

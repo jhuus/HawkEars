@@ -146,7 +146,11 @@ class ReviewSpectrogramGenerator:
                 self._recording_key = None
                 self._signal = None
                 self._sample_rate = 0
-                raise OSError(f"Could not load recording: {recording_path}")
+                detail = getattr(audio, "load_error", None)
+                message = f"Could not load recording: {recording_path}"
+                if detail:
+                    message += f"\n{detail}"
+                raise OSError(message)
             self._recording_key = recording_key
             self._signal = signal
             self._sample_rate = sample_rate
@@ -169,7 +173,6 @@ class ReviewSpectrogramGenerator:
         specs, _ = audio.get_spectrograms(
             [start_seconds],
             spec_duration=context_seconds,
-            decibels=True,
             skip_cache=True,
         )
         if specs is None or len(specs) == 0:
@@ -208,7 +211,6 @@ class ReviewSpectrogramGenerator:
     def _audio_processor(self) -> Audio:
         if self._audio is None:
             cfg = deepcopy(get_config())
-            cfg.audio.decibels = True
             cfg.audio.min_freq = 0
             self._min_frequency = int(cfg.audio.min_freq)
             self._max_frequency = int(cfg.audio.max_freq)
