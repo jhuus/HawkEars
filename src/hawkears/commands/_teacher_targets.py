@@ -385,8 +385,7 @@ def _generate(
         scale_scores,
     )
 
-    cfg.infer.scaling_coefficient = 1.0
-    cfg.infer.scaling_intercept = 0.0
+    parameters = {family: calibration(cfg, family) for family in families}
     hawk = None
     artifacts = []
     if "hawkears" in families:
@@ -422,7 +421,6 @@ def _generate(
             ]
         )
     weights = family_weights(families, codes)
-    parameters = {family: calibration(cfg, family) for family in families}
     duration, fps = cfg.audio.spec_duration, cfg.train.sed_fps
     frame_count = round(duration * fps)
     if frame_count < 1:
@@ -538,6 +536,13 @@ def _generate(
             "database": str(Path(db_path).resolve()) if db_path else None,
         },
     }
+    if hawk is not None:
+        from britekit.core.util import cfg_to_pure
+
+        metadata["teacher"]["hawkears_checkpoint_calibration"] = {
+            "slope": cfg_to_pure(cfg.infer.scaling_coefficient),
+            "intercept": cfg_to_pure(cfg.infer.scaling_intercept),
+        }
     _manifest(directory, "teacher-targets", source, len(ids), metadata)
 
 

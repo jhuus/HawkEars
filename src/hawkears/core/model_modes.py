@@ -185,6 +185,14 @@ def calibration(cfg, family):
     slope, _, epsilon = values
     if not all(map(math.isfinite, values)) or slope <= 0 or not 0 < epsilon < 0.5:
         raise ValueError(f"Invalid {family} Platt scaling parameters")
+    if (
+        family == "hawkears"
+        and values[:2] != (1.0, 0.0)
+        and (cfg.infer.scaling_coefficient != 1.0 or cfg.infer.scaling_intercept != 0.0)
+    ):
+        raise ValueError(
+            "HawkEars ensemble Platt scaling requires identity per-checkpoint scaling."
+        )
     return values
 
 

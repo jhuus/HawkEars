@@ -146,12 +146,20 @@ def _fake_models(monkeypatch, cfg, *, missing=False, invalid=False):
     class Hawk:
         def __init__(self, cfg, checkpoint, codes, device):
             assert codes == ["B", "A"]
+            self.checkpoint_scale = (
+                cfg.infer.scaling_coefficient,
+                cfg.infer.scaling_intercept,
+            )
             self.audio, self.fps = cfg.audio, cfg.train.sed_fps
             self.paths = []
             self.coverage = np.array([not missing, True])
 
         def predict(self, specs):
-            return np.array([[[0.2, 0.6], [0.3, 0.7]]] * len(specs), dtype=np.float32)
+            from scipy.special import expit, logit
+
+            raw = np.array([[[0.2, 0.6], [0.3, 0.7]]] * len(specs), dtype=np.float32)
+            slope, intercept = self.checkpoint_scale
+            return expit(slope * logit(raw) + intercept)
 
     class Bird:
         def get_frame_map(self, path, *, decoded_audio, recording_duration_sec):
@@ -191,6 +199,8 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     caplog.set_level("INFO")
     source, db, _, cfg = inputs
     calls, decodes = _fake_models(monkeypatch, cfg)
+    cfg.infer.scaling_coefficient = 0.8784
+    cfg.infer.scaling_intercept = 1.557
     cfg.hawkears.birdcode_platt_slope = 2
     output = tmp_path / "targets"
     command.teacher_targets(
@@ -208,9 +218,10 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     from hawkears.core.model_modes import scale_scores
 
     bird = scale_scores(np.array([0.8, 0.4], dtype=np.float32), (2, 0, 1e-7))
-    expected = np.array(
-        [[(np.array([0.2, 0.6]) + bird) / 2, [0.3, 0.7]]] * 2, dtype=np.float32
+    he = scale_scores(
+        np.array([[0.2, 0.6], [0.3, 0.7]], dtype=np.float32), (0.8784, 1.557, 1e-7)
     )
+    expected = np.array([[(he[0] + bird) / 2, he[1]]] * 2, dtype=np.float32)
     pooled = command._pool_segment(expected, 0.5)
     np.testing.assert_allclose(
         result["frame_probabilities"][:],
@@ -234,7 +245,10 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     np.testing.assert_array_equal(calls[0], [[4, 5, 6, 7]])
     np.testing.assert_array_equal(calls[1], [[0, 1, 2, 3]])
     assert result["teacher"]["calibration"]["birdcode"][0] == 2
-    assert cfg.infer.scaling_coefficient == 1
+    assert result["teacher"]["hawkears_checkpoint_calibration"] == {
+        "slope": 0.8784,
+        "intercept": 1.557,
+    }
 
 
 @pytest.mark.parametrize("failure", ["missing", "invalid"])

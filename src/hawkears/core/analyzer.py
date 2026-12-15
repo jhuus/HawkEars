@@ -96,13 +96,6 @@ class Analyzer:
         self.model_families = parse_model_mode(self.model_mode)
         if "hawkears" in self.model_families:
             self._hawk_platt = calibration(cfg, "hawkears")
-            if self._hawk_platt[:2] != (1.0, 0.0) and (
-                cfg.infer.scaling_coefficient != 1.0
-                or cfg.infer.scaling_intercept != 0.0
-            ):
-                raise ValueError(
-                    "HawkEars ensemble Platt scaling requires identity per-checkpoint scaling."
-                )
             self.class_mgr = ClassManager(cfg, include_names)
         else:
             self.class_mgr = ClassManager(
