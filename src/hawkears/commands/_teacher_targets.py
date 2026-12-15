@@ -12,15 +12,40 @@ import sqlite3
 import click
 
 
-def _resolve_audio(db_path, segment_ids, recording_ids=None):
+def _log_species(stage, labels, codes, seen, row, position, total):
+    if labels is None or len(seen) == len(codes):
+        return
+    for index in labels[row]:
+        if index not in seen:
+            seen.add(index)
+            logging.info(
+                "%s for %s (first encountered at segment %d/%d)",
+                stage,
+                codes[index],
+                position,
+                total,
+            )
+
+
+def _resolve_audio(db_path, segment_ids, recording_ids=None, *, labels=None, codes=()):
     """Read metadata without opening TrainingDatabase (which can migrate the DB)."""
     if not Path(db_path).is_file():
         raise ValueError(f"Training database does not exist: {db_path}")
+    seen_classes = set()
     groups = defaultdict(list)
     errors = []
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as connection:
         for row, segment_id in enumerate(segment_ids):
+            _log_species(
+                "Checking audio",
+                labels,
+                codes,
+                seen_classes,
+                row,
+                row + 1,
+                len(segment_ids),
+            )
             result = connection.execute(
                 "SELECT s.RecordingID, s.Offset, r.Path FROM Segment s "
                 "JOIN Recording r ON r.ID=s.RecordingID WHERE s.ID=?",
@@ -254,7 +279,19 @@ def teacher_targets(
     recording_ids = data.get("spec_recording_ids")
     if recording_ids is not None and len(recording_ids) != len(ids):
         raise ValueError("Training recording IDs must match segment count")
-    groups = _resolve_audio(db_path, ids, recording_ids) if db_path else {}
+    if db_path:
+        logging.info("Checking audio availability for %d training segments", len(ids))
+    groups = (
+        _resolve_audio(
+            db_path,
+            ids,
+            recording_ids,
+            labels=data.get("spec_class_indexes"),
+            codes=codes,
+        )
+        if db_path
+        else {}
+    )
     if dry_run:
         logging.info(
             "Audio availability check passed: %d segments, %d recordings",
@@ -376,13 +413,25 @@ def _generate(
     )
     # Grouping avoids repeated decoding while writing rows in the original store order.
     jobs = groups.items() if external else [(None, [(i, 0) for i in range(len(ids))])]
-    stats = TeacherTargetStats(codes, data.get("spec_class_indexes"), len(ids))
+    labels = data.get("spec_class_indexes")
+    stats = TeacherTargetStats(codes, labels, len(ids))
+    seen_classes = set()
     completed = 0
     for path, rows in jobs:
         decoded = decode_audio(path) if external else None
         for start in range(0, len(rows), batch_size):
             chunk = rows[start : start + batch_size]
             indexes = [row for row, _ in chunk]
+            for position, row in enumerate(indexes, completed + 1):
+                _log_species(
+                    "Generating targets",
+                    labels,
+                    codes,
+                    seen_classes,
+                    row,
+                    position,
+                    len(ids),
+                )
             hawk_frames = (
                 hawk.predict([data["spec_values"][row] for row in indexes])
                 if hawk

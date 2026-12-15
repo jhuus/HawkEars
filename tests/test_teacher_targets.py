@@ -75,6 +75,20 @@ def test_dry_run_checks_audio_without_loading_models_or_creating_output(
     assert not output.exists()
 
 
+def test_dry_run_logs_each_species_once(inputs, caplog):
+    source, db, _, _ = inputs
+    with caplog.at_level("INFO"):
+        command.teacher_targets(
+            str(source), db_path=str(db), model_mode="he+bc", dry_run=True
+        )
+    assert [
+        msg for msg in caplog.messages if msg.startswith("Checking audio for ")
+    ] == [
+        "Checking audio for A (first encountered at segment 1/2)",
+        "Checking audio for B (first encountered at segment 2/2)",
+    ]
+
+
 def test_preflight_reports_all_missing_segments_and_files(inputs):
     _, db, audio, _ = inputs
     audio.unlink()
@@ -172,8 +186,9 @@ def _fake_models(monkeypatch, cfg, *, missing=False, invalid=False):
 
 @pytest.mark.parametrize("hard", [None, 0.55])
 def test_combined_targets_round_trip_with_class_and_segment_order(
-    inputs, tmp_path, monkeypatch, hard
+    inputs, tmp_path, monkeypatch, hard, caplog
 ):
+    caplog.set_level("INFO")
     source, db, _, cfg = inputs
     calls, decodes = _fake_models(monkeypatch, cfg)
     cfg.hawkears.birdcode_platt_slope = 2
@@ -209,6 +224,12 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     assert stats["B"]["positive_segments"] == 1
     assert stats["A"]["positive_segments"] == 2
     assert stats["A"]["frame_max"] == result["frame_probabilities"][0, 1].max()
+    for stage in ("Checking audio", "Generating targets"):
+        for code in ("A", "B"):
+            assert (
+                sum(msg.startswith(f"{stage} for {code} (") for msg in caplog.messages)
+                == 1
+            )
     assert len(decodes) == 1
     np.testing.assert_array_equal(calls[0], [[4, 5, 6, 7]])
     np.testing.assert_array_equal(calls[1], [[0, 1, 2, 3]])
