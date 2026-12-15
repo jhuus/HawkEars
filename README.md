@@ -137,6 +137,50 @@ run `hawkears init --models birdcode --dest <data-directory>` in the same
 environment used to launch the GUI. A standalone executable needs a build
 that includes the BirdCODE runtime.
 
+## Generating Teacher Targets
+
+Generate BriteKit-compatible distillation targets for the segments and classes
+in a training store (or a legacy training pickle with stable segment IDs):
+
+```bash
+hawkears teacher-targets training-store --db data/training.db \
+  --model-mode hawkears+birdcode --dry-run
+
+hawkears teacher-targets training-store --db data/training.db \
+  --model-mode hawkears+birdcode -o teacher-targets
+```
+
+`--dry-run` checks that every segment resolves to a recording in the training
+SQLite database and that every referenced audio file exists. It reports all
+missing links/files without loading models, decoding audio, or creating output.
+It checks recording IDs against the store when available. Run from the directory
+where relative recording paths stored in the database resolve correctly.
+
+The store determines output class and segment order; `--classes` is unnecessary.
+HawkEars uses stored spectrograms, which must match its checkpoint source
+representation. BirdCODE (and BirdNET, when selected) uses database offsets to
+score the corresponding audio clips, padding recording boundaries with silence.
+Clips are scored independently, so context differs from full-recording analysis.
+Recordings are decoded once per source file. `--db` is required for external model
+families; HawkEars-only generation can use the stored spectrograms without it.
+
+Regional calibration is applied before averaging the available model families,
+with species-specific weights in multi-family modes. Each family defaults to weight 1.
+BirdCODE has weight 1/3 for SPGR, RBSA, RNSA and YEWA, and 0 for ANMU and BFAL.
+HawkEars has weight 0 for WECE. Occurrence filters, heuristics and detection cutoffs
+are omitted. Missing coverage from every teacher is an error, rather than a
+negative training label. Segment targets use normalized LSE over the combined
+frame log odds, with `--lse-temp 0.5` by default. `--hard THRESHOLD` thresholds
+segment and frame probabilities after combination and segment pooling.
+
+Output is a new indexed BriteKit teacher-target store with float32 segment
+probabilities, float16 frame probabilities, source/checkpoint fingerprints,
+class codes, segment IDs, and inference metadata. Existing output directories
+are preserved. Use `--checkpoints` to override the HawkEars checkpoint path;
+external checkpoint paths and calibration come from configuration. `--cfg`,
+`--data-root`, `--device`, and `--batch-size` are also supported. See
+`hawkears teacher-targets --help` for all options.
+
 ## Analyzing Recordings
 
 ### Overview

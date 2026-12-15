@@ -6,6 +6,8 @@ from britekit.core.exceptions import InferenceError
 from hawkears.core.config_loader import get_config
 from hawkears.core.model_modes import (
     combine_scores,
+    family_weights,
+    ensemble_metadata,
     parse_model_mode,
     regional_class_rows,
 )
@@ -53,6 +55,57 @@ def test_three_families_receive_equal_weight_when_available():
     np.testing.assert_array_equal(cropped_coverage, [[False, False], [True, True]])
     with pytest.raises(InferenceError, match="share a grid"):
         combine_scores([*maps, (maps[0][0][:1], *maps[0][1:])])
+
+
+def test_species_weights_follow_class_order_and_selected_families():
+    codes = ["WECE", "YEWA", "BFAL", "SPGR", "RBSA", "ANMU", "RNSA", "ABOW"]
+    coverage = np.ones(len(codes), dtype=bool)
+    maps = [
+        (np.full((1, len(codes)), value), np.ones(1, dtype=bool), coverage)
+        for value in (0.9, 0.3, 0.6)
+    ]
+    families = ("hawkears", "birdcode", "birdnet")
+    for count, expected in [
+        (2, [0.3, 0.75, 0.9, 0.75, 0.75, 0.9, 0.75, 0.6]),
+        (3, [0.45, 4.8 / 7, 0.75, 4.8 / 7, 4.8 / 7, 0.75, 4.8 / 7, 0.6]),
+    ]:
+        scores, available = combine_scores(
+            maps[:count], weights=family_weights(families[:count], codes)
+        )
+        np.testing.assert_allclose(scores, [expected])
+        assert available.all()
+
+    assert family_weights(("birdcode",), codes) is None
+    # Missing HawkEars coverage cannot turn a zero-weight BirdCODE score into a target.
+    maps[0][1][:] = False
+    scores, available = combine_scores(
+        maps[:2], weights=family_weights(families[:2], codes)
+    )
+    np.testing.assert_array_equal(
+        available, [[True, True, False, True, True, False, True, True]]
+    )
+    np.testing.assert_allclose(scores, [[0.3, 0.3, 0, 0.3, 0.3, 0, 0.3, 0.3]])
+
+
+@pytest.mark.parametrize(
+    ("families", "expected", "overrides"),
+    [
+        (("hawkears", "birdnet"), [0.6, 0.75], {"WECE": {"hawkears": 0}}),
+        (("birdcode", "birdnet"), [0.45, 0.525], {"YEWA": {"birdcode": 1 / 3}}),
+    ],
+)
+def test_birdnet_pair_weights_and_manifest(families, expected, overrides):
+    codes = ["WECE", "YEWA"]
+    values = {"hawkears": 0.9, "birdcode": 0.3, "birdnet": 0.6}
+    maps = [
+        (np.full((1, 2), values[family]), np.ones(1, bool), np.ones(2, bool))
+        for family in families
+    ]
+    scores, available = combine_scores(maps, weights=family_weights(families, codes))
+    np.testing.assert_allclose(scores, [expected])
+    assert available.all()
+    assert ensemble_metadata(families, codes)["weight_overrides"] == overrides
+    assert ensemble_metadata(families[:1], codes)["weight_overrides"] == {}
 
 
 @pytest.mark.parametrize(

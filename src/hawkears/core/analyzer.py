@@ -31,6 +31,8 @@ from hawkears.heuristics.base import HeuristicsManager
 from hawkears.core.model_modes import (
     calibration,
     combine_scores,
+    family_weights,
+    ensemble_metadata,
     load_birdcode,
     load_birdnet,
     parse_model_mode,
@@ -219,6 +221,7 @@ class Analyzer:
                         self.cfg, codes, self._birdnet_snapshot
                     )
                     decode_errors += (BirdNetDecodeError,)
+                weights = family_weights(self.model_families, codes)
                 if labeler is None:
                     from britekit.core.score_labeler import ScoreLabeler
 
@@ -378,7 +381,11 @@ class Analyzer:
                     if progress is not None:
                         progress.advance(task_id, file_sizes.get(recording_path, 0))
                     continue
-                frame_map, available = combine_scores(maps, first_frame=first_frame)
+                frame_map, available = combine_scores(
+                    maps,
+                    weights=weights[-len(maps) :] if weights else None,
+                    first_frame=first_frame,
+                )
                 coverage = available.any(axis=1)
 
             if frame_map is None:
@@ -411,6 +418,11 @@ class Analyzer:
                 self._recording_finished(recording_path, progress_callback)
                 continue
 
+            if not external and self._hawk_platt[:2] != (1.0, 0.0):
+                frame_map = scale_scores(frame_map, self._hawk_platt)
+                if coverage is not None:
+                    frame_map[~coverage] = 0
+
             recording_stem = getattr(self, "_output_names", {}).get(
                 recording_path, Path(recording_path).stem
             )
@@ -434,10 +446,6 @@ class Analyzer:
                     self._recording_finished(recording_path, progress_callback)
                     continue
 
-            if not external and self._hawk_platt[:2] != (1.0, 0.0):
-                frame_map = scale_scores(frame_map, self._hawk_platt)
-                if coverage is not None:
-                    frame_map[~coverage] = 0
             if heuristics_manager is not None and len(frame_map):
                 try:
                     if available is None:
@@ -541,7 +549,13 @@ class Analyzer:
     def _save_external_manifest(self, output_path, predictor, mappings):
         from britekit.core.util import cfg_to_pure
 
-        metadata = {"model_mode": self.model_mode}
+        metadata = {
+            "model_mode": self.model_mode,
+            **ensemble_metadata(
+                self.model_families,
+                [entry.model_code for entry in self.class_mgr.all_classes()],
+            ),
+        }
         for family, mapping in mappings.items():
             metadata[family] = {
                 "checkpoint": getattr(self.cfg.hawkears, f"{family}_checkpoint"),

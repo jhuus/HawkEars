@@ -60,7 +60,7 @@ def regional_class_rows(cfg):
     ]
 
 
-def load_birdcode(cfg, class_codes):
+def load_birdcode(cfg, class_codes, *, device=None):
     from britekit import BirdCodePredictor, util
 
     checkpoint = Path(cfg.hawkears.birdcode_checkpoint)
@@ -82,7 +82,7 @@ def load_birdcode(cfg, class_codes):
             checkpoint,
             class_codes,
             mapping["classes"],
-            device=util.get_device(),
+            device=device or util.get_device(),
             batch_size=cfg.hawkears.birdcode_batch_size,
             frame_rate=cfg.train.sed_fps,
             output_labels=sorted(
@@ -115,20 +115,29 @@ def validate_birdnet_snapshot(checkpoint, labels_path, mapping):
     indices = {}
     for code, entry in mapping["classes"].items():
         if entry["enabled"]:
-            (match,) = entry["labels"]
-            index = match["index"]
-            if not 0 <= index < len(labels):
-                raise ValueError(f"BirdNET index {index} out of range for {code}")
-            label = labels[index]
-            if (
-                int(label["idx"]) != index
-                or int(label["id"]) != match["id"]
-                or label["sci_name"] != match["scientific_name"]
+            matches = entry["labels"]
+            method = entry.get("aggregation", "direct")
+            if not (
+                (method == "direct" and len(matches) == 1)
+                or (method == "maximum" and len(matches) > 1)
             ):
-                raise ValueError(
-                    f"BirdNET label file disagrees with mapping for {code}"
-                )
-            indices[code] = index
+                raise ValueError(f"Invalid BirdNET aggregation for {code}")
+            sources = []
+            for match in matches:
+                index = match["index"]
+                if not 0 <= index < len(labels):
+                    raise ValueError(f"BirdNET index {index} out of range for {code}")
+                label = labels[index]
+                if (
+                    int(label["idx"]) != index
+                    or int(label["id"]) != match["id"]
+                    or label["sci_name"] != match["scientific_name"]
+                ):
+                    raise ValueError(
+                        f"BirdNET label file disagrees with mapping for {code}"
+                    )
+                sources.append(index)
+            indices[code] = sources[0] if method == "direct" else sources
     return len(labels), indices
 
 
@@ -149,7 +158,7 @@ def prepare_birdnet(cfg):
     return checkpoint, mapping, count, indices
 
 
-def load_birdnet(cfg, class_codes, snapshot):
+def load_birdnet(cfg, class_codes, snapshot, *, device=None):
     from britekit import BirdNetPredictor, util
 
     checkpoint, mapping, count, indices = snapshot
@@ -159,7 +168,7 @@ def load_birdnet(cfg, class_codes, snapshot):
             class_codes,
             indices,
             label_count=count,
-            device=util.get_device(),
+            device=device or util.get_device(),
             batch_size=cfg.hawkears.birdnet_batch_size,
             frame_rate=cfg.train.sed_fps,
             overlap_seconds=cfg.hawkears.birdnet_overlap_seconds,
@@ -187,11 +196,54 @@ def scale_scores(scores, parameters):
     return expit(slope * logits + intercept).astype(scores.dtype)
 
 
-def combine_scores(maps, *, first_frame=0):
-    """Average enabled scores with one vote per available model family."""
+# Relative to a default weight of 1 for each family.
+SPECIES_WEIGHT_OVERRIDES = {
+    "SPGR": {"birdcode": 1 / 3},
+    "RBSA": {"birdcode": 1 / 3},
+    "RNSA": {"birdcode": 1 / 3},
+    "YEWA": {"birdcode": 1 / 3},
+    "ANMU": {"birdcode": 0},
+    "BFAL": {"birdcode": 0},
+    "WECE": {"hawkears": 0},
+}
+
+
+def ensemble_metadata(families, codes):
+    overrides = {}
+    if len(families) > 1:
+        for code in codes:
+            selected = {
+                family: weight
+                for family, weight in SPECIES_WEIGHT_OVERRIDES.get(code, {}).items()
+                if family in families
+            }
+            if selected:
+                overrides[code] = selected
+    return {
+        "ensemble_method": "species_weighted_mean_probability",
+        "weight_overrides": overrides,
+    }
+
+
+def family_weights(families, codes):
+    if len(families) == 1:
+        return None
+    return [
+        np.array(
+            [SPECIES_WEIGHT_OVERRIDES.get(code, {}).get(family, 1) for code in codes],
+            dtype=np.float32,
+        )
+        for family in families
+    ]
+
+
+def combine_scores(maps, *, weights=None, first_frame=0):
+    """Average calibrated scores using the available positive weights on each frame."""
     scores = np.zeros_like(maps[0][0])
-    counts = np.zeros(scores.shape, dtype=np.uint8)
-    for values, frame_coverage, class_coverage in maps:
+    counts = np.zeros_like(scores)
+    for (values, frame_coverage, class_coverage), weight in zip(
+        maps, weights if weights is not None else [1] * len(maps), strict=True
+    ):
         if (
             values.shape != scores.shape
             or frame_coverage.shape != (scores.shape[0],)
@@ -199,9 +251,10 @@ def combine_scores(maps, *, first_frame=0):
         ):
             raise InferenceError("Model family frame maps do not share a grid")
         present = frame_coverage[:, None] & class_coverage
+        present &= np.asarray(weight) > 0
         present[:first_frame] = False
-        np.add(scores, values, out=scores, where=present)
-        counts += present
+        np.add(scores, values * weight, out=scores, where=present)
+        np.add(counts, weight, out=counts, where=present)
     available = counts > 0
     np.divide(scores, counts, out=scores, where=available)
     return scores, available
