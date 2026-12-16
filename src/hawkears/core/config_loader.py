@@ -92,6 +92,7 @@ def _resolve_runtime_paths(cfg: HawkEarsBaseConfig, root: Path) -> None:
     for key in (
         "birdcode_checkpoint",
         "birdcode_mapping_file",
+        "ensemble_weights_file",
         "birdnet_checkpoint",
         "birdnet_mapping_file",
         "class_catalog",

@@ -169,8 +169,9 @@ families; HawkEars-only generation can use the stored spectrograms without it.
 
 Regional calibration is applied before averaging the available model families,
 with species-specific weights in multi-family modes. Each family defaults to weight 1.
-BirdCODE has weight 1/3 for SPGR, RBSA, RNSA and YEWA, and 0 for ANMU and BFAL.
-HawkEars has weight 0 for WECE. Occurrence filters, heuristics and detection cutoffs
+Both commands read overrides from `hawkears.ensemble_weights_file`, which defaults
+to `data/ensemble-weights.json` with a packaged regional fallback.
+Occurrence filters, heuristics and detection cutoffs
 are omitted. Missing coverage from every teacher is an error, rather than a
 negative training label. Segment targets use normalized LSE over the combined
 frame log odds, with `--lse-temp 0.5` by default. `--hard THRESHOLD` thresholds

@@ -202,6 +202,9 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     cfg.infer.scaling_coefficient = 0.8784
     cfg.infer.scaling_intercept = 1.557
     cfg.hawkears.birdcode_platt_slope = 2
+    weights = tmp_path / "custom-weights.json"
+    weights.write_text('{"format_version": 1, "weights": {"B": {"birdcode": 3}}}')
+    cfg.hawkears.ensemble_weights_file = str(weights)
     output = tmp_path / "targets"
     command.teacher_targets(
         str(source),
@@ -221,7 +224,8 @@ def test_combined_targets_round_trip_with_class_and_segment_order(
     he = scale_scores(
         np.array([[0.2, 0.6], [0.3, 0.7]], dtype=np.float32), (0.8784, 1.557, 1e-7)
     )
-    expected = np.array([[(he[0] + bird) / 2, he[1]]] * 2, dtype=np.float32)
+    assert result["teacher"]["weight_overrides"] == {"B": {"birdcode": 3}}
+    expected = np.array([[(he[0] + 3 * bird) / 4, he[1]]] * 2, dtype=np.float32)
     pooled = command._pool_segment(expected, 0.5)
     np.testing.assert_allclose(
         result["frame_probabilities"][:],

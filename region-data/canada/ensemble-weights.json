@@ -1,0 +1,27 @@
+{
+  "format_version": 1,
+  "region": "canada",
+  "weights": {
+    "SPGR": {
+      "birdcode": 0.3333333333333333
+    },
+    "RBSA": {
+      "birdcode": 0.3333333333333333
+    },
+    "RNSA": {
+      "birdcode": 0.3333333333333333
+    },
+    "YEWA": {
+      "birdcode": 0.3333333333333333
+    },
+    "ANMU": {
+      "birdcode": 0
+    },
+    "BFAL": {
+      "birdcode": 0
+    },
+    "WECE": {
+      "hawkears": 0
+    }
+  }
+}

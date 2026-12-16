@@ -1,3 +1,4 @@
+import json
 import numpy as np
 import pytest
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ from hawkears.core.config_loader import get_config
 from hawkears.core.model_modes import (
     combine_scores,
     family_weights,
+    load_weight_overrides,
     ensemble_metadata,
     parse_model_mode,
     regional_class_rows,
@@ -57,8 +59,42 @@ def test_three_families_receive_equal_weight_when_available():
         combine_scores([*maps, (maps[0][0][:1], *maps[0][1:])])
 
 
-def test_species_weights_follow_class_order_and_selected_families():
-    codes = ["WECE", "YEWA", "BFAL", "SPGR", "RBSA", "ANMU", "RNSA", "ABOW"]
+@pytest.fixture
+def weight_table(tmp_path):
+    cfg = get_config(data_root=tmp_path)
+    path = tmp_path / "data" / "ensemble-weights.json"
+    path.parent.mkdir(exist_ok=True)
+    weights = {
+        "class0": {"hawkears": 0},
+        "class1": {"birdcode": 1 / 3},
+        "class2": {"birdcode": 0},
+    }
+    path.write_text(json.dumps({"format_version": 1, "weights": weights}))
+    return load_weight_overrides(cfg, ("hawkears", "birdcode", "birdnet"))
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"unknown": 1},
+        {"birdnet": -1},
+        {"birdcode": True},
+        {"hawkears": float("inf")},
+        [],
+    ],
+)
+def test_invalid_ensemble_weights(tmp_path, entry):
+    cfg = get_config(data_root=tmp_path)
+    path = tmp_path / "custom.json"
+    cfg.hawkears.ensemble_weights_file = str(path)
+    path.write_text(json.dumps({"format_version": 1, "weights": {"A": entry}}))
+    assert load_weight_overrides(cfg, ("hawkears",)) == {}
+    with pytest.raises(ValueError):
+        load_weight_overrides(cfg, ("hawkears", "birdcode"))
+
+
+def test_species_weights_follow_class_order_and_selected_families(weight_table):
+    codes = ["class0", "class1", "class2", "default"]
     coverage = np.ones(len(codes), dtype=bool)
     maps = [
         (np.full((1, len(codes)), value), np.ones(1, dtype=bool), coverage)
@@ -66,46 +102,51 @@ def test_species_weights_follow_class_order_and_selected_families():
     ]
     families = ("hawkears", "birdcode", "birdnet")
     for count, expected in [
-        (2, [0.3, 0.75, 0.9, 0.75, 0.75, 0.9, 0.75, 0.6]),
-        (3, [0.45, 4.8 / 7, 0.75, 4.8 / 7, 4.8 / 7, 0.75, 4.8 / 7, 0.6]),
+        (2, [0.3, 0.75, 0.9, 0.6]),
+        (3, [0.45, 4.8 / 7, 0.75, 0.6]),
     ]:
         scores, available = combine_scores(
-            maps[:count], weights=family_weights(families[:count], codes)
+            maps[:count], weights=family_weights(families[:count], codes, weight_table)
         )
         np.testing.assert_allclose(scores, [expected])
         assert available.all()
 
-    assert family_weights(("birdcode",), codes) is None
+    assert family_weights(("birdcode",), codes, weight_table) is None
     # Missing HawkEars coverage cannot turn a zero-weight BirdCODE score into a target.
     maps[0][1][:] = False
     scores, available = combine_scores(
-        maps[:2], weights=family_weights(families[:2], codes)
+        maps[:2], weights=family_weights(families[:2], codes, weight_table)
     )
-    np.testing.assert_array_equal(
-        available, [[True, True, False, True, True, False, True, True]]
-    )
-    np.testing.assert_allclose(scores, [[0.3, 0.3, 0, 0.3, 0.3, 0, 0.3, 0.3]])
+    np.testing.assert_array_equal(available, [[True, True, False, True]])
+    np.testing.assert_allclose(scores, [[0.3, 0.3, 0, 0.3]])
 
 
 @pytest.mark.parametrize(
     ("families", "expected", "overrides"),
     [
-        (("hawkears", "birdnet"), [0.6, 0.75], {"WECE": {"hawkears": 0}}),
-        (("birdcode", "birdnet"), [0.45, 0.525], {"YEWA": {"birdcode": 1 / 3}}),
+        (("hawkears", "birdnet"), [0.6, 0.75], {"class0": {"hawkears": 0}}),
+        (("birdcode", "birdnet"), [0.45, 0.525], {"class1": {"birdcode": 1 / 3}}),
     ],
 )
-def test_birdnet_pair_weights_and_manifest(families, expected, overrides):
-    codes = ["WECE", "YEWA"]
+def test_birdnet_pair_weights_and_manifest(families, expected, overrides, weight_table):
+    codes = ["class0", "class1"]
     values = {"hawkears": 0.9, "birdcode": 0.3, "birdnet": 0.6}
     maps = [
         (np.full((1, 2), values[family]), np.ones(1, bool), np.ones(2, bool))
         for family in families
     ]
-    scores, available = combine_scores(maps, weights=family_weights(families, codes))
+    scores, available = combine_scores(
+        maps, weights=family_weights(families, codes, weight_table)
+    )
     np.testing.assert_allclose(scores, [expected])
     assert available.all()
-    assert ensemble_metadata(families, codes)["weight_overrides"] == overrides
-    assert ensemble_metadata(families[:1], codes)["weight_overrides"] == {}
+    assert (
+        ensemble_metadata(families, codes, weight_table)["weight_overrides"]
+        == overrides
+    )
+    assert (
+        ensemble_metadata(families[:1], codes, weight_table)["weight_overrides"] == {}
+    )
 
 
 @pytest.mark.parametrize(

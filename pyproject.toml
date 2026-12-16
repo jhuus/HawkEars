@@ -90,12 +90,14 @@ packages = ["src/hawkears"]
 # Ensure non-Python sample assets are included in the wheel so
 # importlib.resources.files("hawkears.install") can access them.
 [tool.hatch.build.targets.wheel.force-include]
+"region-data/canada/ensemble-weights.json" = "hawkears/install/canada/data/ensemble-weights.json"
 "install" = "hawkears/install"
 "packaging/windows/assets/hawkears.ico" = "hawkears/gui/ui/resources/hawkears.ico"
 
 [tool.hatch.build.targets.sdist]
 only-include = [
   "src/hawkears",
+  "region-data/canada/ensemble-weights.json",
   "install",
 ]
 

@@ -258,7 +258,7 @@ def teacher_targets(
     from britekit.core import util
     from britekit.core.indexed_store import read_store
     from hawkears.core.config_loader import get_config
-    from hawkears.core.model_modes import parse_model_mode
+    from hawkears.core.model_modes import load_weight_overrides, parse_model_mode
 
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
@@ -272,6 +272,7 @@ def teacher_targets(
         raise ValueError("--db is required for external model families and --dry-run")
     if not dry_run and output_path is None:
         raise ValueError("--output is required unless --dry-run is specified")
+    overrides = load_weight_overrides(cfg, families)
     source = Path(train_pickle_path)
     if source.is_dir():
         data = read_store(str(source), "training")
@@ -343,6 +344,7 @@ def teacher_targets(
             groups,
             cfg,
             families,
+            overrides,
             checkpoint_path,
             batch_size,
             device or util.get_device(),
@@ -362,6 +364,7 @@ def _generate(
     groups,
     cfg,
     families,
+    overrides,
     checkpoint_path,
     batch_size,
     device,
@@ -420,7 +423,7 @@ def _generate(
                 / mappings["birdnet"]["birdnet"]["labels_file"],
             ]
         )
-    weights = family_weights(families, codes)
+    weights = family_weights(families, codes, overrides)
     duration, fps = cfg.audio.spec_duration, cfg.train.sed_fps
     frame_count = round(duration * fps)
     if frame_count < 1:
@@ -522,7 +525,7 @@ def _generate(
         "teacher": {
             "model_mode": "+".join(families),
             "positive_target_stats": stats.summary(),
-            **ensemble_metadata(families, codes),
+            **ensemble_metadata(families, codes, overrides),
             "calibration": parameters,
             "mappings": mappings,
             "checkpoints": _fingerprints(artifacts),

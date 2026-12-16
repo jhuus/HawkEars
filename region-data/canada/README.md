@@ -37,7 +37,18 @@ hawkears analyze recordings -o he-bn-results --model-mode he+bn
 hawkears analyze recordings -o all-results --model-mode he+bc+bn
 ```
 
-Combined modes give each available family equal weight for each frame and class.
+Combined modes use the relative weights in [ensemble-weights.json](ensemble-weights.json).
+Each class code maps to overrides for `hawkears`, `birdcode` or `birdnet`. An
+omitted weight defaults to 1. Zero excludes that family for the class. For each
+frame, the weighted mean uses only available scores. Single-family modes ignore
+the file. An empty `weights` object gives all families equal weight.
+
+The wheel bundles this file directly. Initialization copies it to
+`data/ensemble-weights.json` and preserves existing local edits. Both `analyze`
+and `teacher-targets` use the packaged default when the local copy is absent.
+Set `hawkears.ensemble_weights_file` in YAML to select another file relative to
+the data root or by absolute path. Output manifests record the applicable overrides.
+
 HawkEars applies the regional heuristics once to the resulting map before class
 and occurrence filtering. The low-band heuristic uses its optional auxiliary
 grouse checkpoint in any mode when enabled and installed. Use `--threads` to set

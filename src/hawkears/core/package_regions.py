@@ -125,3 +125,16 @@ def package_resources(package_region: PackageRegion) -> Traversable:
         if source_directory.is_dir():
             return source_directory
         raise
+
+
+def ensemble_weights_resource(region: PackageRegion) -> Traversable:
+    """The wheel bundles the source region's weights alongside its mappings."""
+    packaged = package_resources(region).joinpath("data", "ensemble-weights.json")
+    if packaged.is_file():
+        return packaged
+    return (
+        Path(__file__).resolve().parents[3]
+        / "region-data"
+        / region.name
+        / packaged.name
+    )

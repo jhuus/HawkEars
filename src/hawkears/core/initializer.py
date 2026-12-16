@@ -26,6 +26,7 @@ from hawkears.core.package_regions import (
     ModelBundle,
     PackageRegion,
     default_package_region,
+    ensemble_weights_resource,
     package_resources,
 )
 
@@ -144,7 +145,13 @@ def initialize(
     bundle_paths = _bundle_paths(destination, package_region, checkpoint_directories)
     previous_manifest = _read_model_manifest(destination)
 
-    for relative_parts, resource in _iter_files(resources):
+    resource_files = _iter_files(resources)
+    if not resources.joinpath("data", "ensemble-weights.json").is_file():
+        from itertools import chain
+
+        weights = ensemble_weights_resource(package_region)
+        resource_files = chain(resource_files, [(("data", weights.name), weights)])
+    for relative_parts, resource in resource_files:
         _check_cancelled(cancellation_callback)
         relative_path = Path(*relative_parts)
         output_path = destination / relative_path

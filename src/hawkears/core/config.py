@@ -44,6 +44,7 @@ class HawkEarsConfig:
     heuristics_manager: Optional[str] = None
     model_mode: str = "hawkears"
     birdcode_checkpoint: str = "data/ckpt-birdcode"
+    ensemble_weights_file: str = "data/ensemble-weights.json"
     birdcode_mapping_file: str = "data/birdcode-mapping.json"
     birdcode_batch_size: int = 1
     birdnet_checkpoint: str = "data/ckpt-birdnet"

@@ -33,6 +33,7 @@ from hawkears.core.model_modes import (
     combine_scores,
     family_weights,
     ensemble_metadata,
+    load_weight_overrides,
     load_birdcode,
     load_birdnet,
     parse_model_mode,
@@ -94,6 +95,7 @@ class Analyzer:
         self._progress_lock = threading.Lock()
         self.model_mode = cfg.hawkears.model_mode
         self.model_families = parse_model_mode(self.model_mode)
+        self._weight_overrides = load_weight_overrides(cfg, self.model_families)
         if "hawkears" in self.model_families:
             self._hawk_platt = calibration(cfg, "hawkears")
             self.class_mgr = ClassManager(cfg, include_names)
@@ -214,7 +216,9 @@ class Analyzer:
                         self.cfg, codes, self._birdnet_snapshot
                     )
                     decode_errors += (BirdNetDecodeError,)
-                weights = family_weights(self.model_families, codes)
+                weights = family_weights(
+                    self.model_families, codes, self._weight_overrides
+                )
                 if labeler is None:
                     from britekit.core.score_labeler import ScoreLabeler
 
@@ -547,6 +551,7 @@ class Analyzer:
             **ensemble_metadata(
                 self.model_families,
                 [entry.model_code for entry in self.class_mgr.all_classes()],
+                self._weight_overrides,
             ),
         }
         for family, mapping in mappings.items():

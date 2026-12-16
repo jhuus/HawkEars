@@ -11,7 +11,11 @@ from scipy.special import expit, logit
 
 from britekit.core.exceptions import InferenceError
 
-from hawkears.core.package_regions import default_package_region, package_resources
+from hawkears.core.package_regions import (
+    default_package_region,
+    ensemble_weights_resource,
+    package_resources,
+)
 
 _FAMILY_ALIASES = {"he": "hawkears", "bc": "birdcode", "bn": "birdnet"}
 
@@ -204,25 +208,46 @@ def scale_scores(scores, parameters):
     return expit(slope * logits + intercept).astype(scores.dtype)
 
 
-# Relative to a default weight of 1 for each family.
-SPECIES_WEIGHT_OVERRIDES = {
-    "SPGR": {"birdcode": 1 / 3},
-    "RBSA": {"birdcode": 1 / 3},
-    "RNSA": {"birdcode": 1 / 3},
-    "YEWA": {"birdcode": 1 / 3},
-    "ANMU": {"birdcode": 0},
-    "BFAL": {"birdcode": 0},
-    "WECE": {"hawkears": 0},
-}
+def load_weight_overrides(cfg, families):
+    """Read the regional weights once for a multi-family run."""
+    if len(families) == 1:
+        return {}
+    region = default_package_region()
+    path = Path(cfg.hawkears.ensemble_weights_file)
+    if not path.is_file() and path.parts[-2:] == ("data", "ensemble-weights.json"):
+        path = ensemble_weights_resource(region)
+    try:
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Unable to load ensemble weights from {path}: {exc}") from exc
+    if not isinstance(data, dict) or data.get("format_version") != 1:
+        raise ValueError(f"Unsupported ensemble weights format in {path}")
+    if data.get("region", region.name) != region.name:
+        raise ValueError(f"Ensemble weights region mismatch in {path}")
+    weights = data.get("weights")
+    if not isinstance(weights, dict):
+        raise ValueError(f"Expected a weights object in {path}")
+    for code, entries in weights.items():
+        if not code.strip() or not isinstance(entries, dict):
+            raise ValueError(f"Invalid ensemble weights for {code!r} in {path}")
+        for family, weight in entries.items():
+            if family not in _FAMILY_ALIASES.values():
+                raise ValueError(f"Unknown model family {family!r} in {path}")
+            if (
+                type(weight) not in (float, int)
+                or not 0 <= weight <= np.finfo(np.float32).max
+            ):
+                raise ValueError(f"Invalid weight for {code}/{family} in {path}")
+    return weights
 
 
-def ensemble_metadata(families, codes):
+def ensemble_metadata(families, codes, weights_by_code):
     overrides = {}
     if len(families) > 1:
         for code in codes:
             selected = {
                 family: weight
-                for family, weight in SPECIES_WEIGHT_OVERRIDES.get(code, {}).items()
+                for family, weight in weights_by_code.get(code, {}).items()
                 if family in families
             }
             if selected:
@@ -233,12 +258,12 @@ def ensemble_metadata(families, codes):
     }
 
 
-def family_weights(families, codes):
+def family_weights(families, codes, weights_by_code):
     if len(families) == 1:
         return None
     return [
         np.array(
-            [SPECIES_WEIGHT_OVERRIDES.get(code, {}).get(family, 1) for code in codes],
+            [weights_by_code.get(code, {}).get(family, 1) for code in codes],
             dtype=np.float32,
         )
         for family in families

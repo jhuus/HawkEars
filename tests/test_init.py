@@ -16,11 +16,13 @@ from hawkears.core import initializer
 from hawkears.core.package_regions import BIRDCODE_BUNDLE_FILES
 
 
-@pytest.mark.parametrize("model", ["birdcode", "birdnet"])
-def test_init_installs_canadian_model_mapping(tmp_path, model):
+@pytest.mark.parametrize(
+    "filename",
+    ["birdcode-mapping.json", "birdnet-mapping.json", "ensemble-weights.json"],
+)
+def test_init_installs_canadian_model_resources(tmp_path, filename):
     initializer.initialize(tmp_path, downloader=lambda *_: None)
 
-    filename = f"{model}-mapping.json"
     source = Path(__file__).resolve().parents[1] / "region-data" / "canada" / filename
     installed = tmp_path / "data" / filename
     assert installed.read_bytes() == source.read_bytes()

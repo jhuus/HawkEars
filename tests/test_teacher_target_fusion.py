@@ -137,18 +137,13 @@ def test_local_teacher_merges_and_weights(tmp_path):
             )
         )
     bc, bn = refs
+    overrides = json.loads(
+        (root / "region-data/canada/ensemble-weights.json").read_text()
+    )["weights"]
     weights = np.array(
         [
-            [0 if c == "WECE" else 1 for c in codes],
-            [
-                (
-                    0
-                    if c in ("BFAL", "ANMU")
-                    else 1 / 3 if c in ("SPGR", "RBSA", "RNSA", "YEWA") else 1
-                )
-                for c in codes
-            ],
-            np.ones(len(codes)),
+            [overrides.get(code, {}).get(family, 1) for code in codes]
+            for family in ("hawkears", "birdcode", "birdnet")
         ]
     )
     for mode, selected in [
