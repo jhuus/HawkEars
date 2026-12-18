@@ -242,6 +242,7 @@ def teacher_targets(
     lse_temp: float = 0.5,
     dry_run: bool = False,
     classes_path: str | None = None,
+    clip: float = 0.3,
 ) -> None:
     """Generate segment and frame targets in training-store class/segment order.
 
@@ -260,6 +261,8 @@ def teacher_targets(
     from hawkears.core.config_loader import get_config
     from hawkears.core.model_modes import load_weight_overrides, parse_model_mode
 
+    if not 0 <= clip <= 1:
+        raise ValueError("clip must be between 0 and 1")
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
     if not math.isfinite(lse_temp) or lse_temp <= 0:
@@ -351,6 +354,7 @@ def teacher_targets(
             hard,
             lse_temp,
             db_path,
+            clip,
         )
 
 
@@ -371,6 +375,7 @@ def _generate(
     hard,
     lse_temp,
     db_path,
+    clip,
 ):
     import numpy as np
     from britekit.commands._teacher_targets import _source_fingerprint
@@ -484,10 +489,10 @@ def _generate(
                     )
                 for family, backend in external.items():
                     samples, rate = decoded
-                    clip = _segment_audio(samples, rate, offset, duration)
+                    audio_clip = _segment_audio(samples, rate, offset, duration)
                     result = backend.get_frame_map(
                         path,
-                        decoded_audio=(clip, rate),
+                        decoded_audio=(audio_clip, rate),
                         recording_duration_sec=duration,
                     )
                     _validate_scores(result.scores)
@@ -512,9 +517,18 @@ def _generate(
                 combined.append(scores.T)
             values = np.stack(combined)
             pooled = _pool_segment(values, lse_temp)
-            segments[indexes] = pooled >= hard if hard is not None else pooled
-            frames[indexes] = values >= hard if hard is not None else values
-            stats.update(indexes, segments[indexes], frames[indexes])
+            segment_batch = (pooled >= hard if hard is not None else pooled).astype(
+                np.float32, copy=False
+            )
+            frame_batch = (values >= hard if hard is not None else values).astype(
+                np.float16, copy=False
+            )
+            if clip:
+                segment_batch[segment_batch <= clip] = 0
+                frame_batch[frame_batch <= clip] = 0
+            segments[indexes] = segment_batch
+            frames[indexes] = frame_batch
+            stats.update(indexes, segment_batch, frame_batch)
             completed += len(chunk)
             logging.info("Teacher targets: %d/%d segments", completed, len(ids))
     _save(directory, "segment_ids", ids)
@@ -536,6 +550,7 @@ def _generate(
             "segment_duration": duration,
             "hard_labels": hard is not None,
             "hard_threshold": hard,
+            "clip_threshold": clip,
             "database": str(Path(db_path).resolve()) if db_path else None,
         },
     }
@@ -585,6 +600,13 @@ def _generate(
     "--batch-size", type=click.IntRange(min=1), default=256, show_default=True
 )
 @click.option("--device", type=click.Choice(["cpu", "cuda", "mps"]))
+@click.option(
+    "--clip",
+    type=click.FloatRange(0, 1),
+    default=0.3,
+    show_default=True,
+    help="Zero final segment and frame scores at or below this value after any --hard conversion. Use 0 to disable.",
+)
 @click.option(
     "--hard", type=click.FloatRange(0, 1), help="Threshold segment/frame targets."
 )

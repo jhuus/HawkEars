@@ -338,6 +338,31 @@ def test_help_exposes_teacher_targets():
     assert "--dry-run" in result.output
     assert "--model-mode" in result.output
     assert "--lse-temp" in result.output
+    assert "--clip" in result.output
+
+
+@pytest.mark.parametrize("clip", [None, 0, 1])
+def test_teacher_clip(inputs, tmp_path, monkeypatch, clip):
+    source, _, _, cfg = inputs
+    _fake_models(monkeypatch, cfg)
+    cfg.infer.scaling_coefficient = 1
+    cfg.infer.scaling_intercept = 0
+    output = tmp_path / "targets"
+    command.teacher_targets(
+        str(source),
+        str(output),
+        model_mode="he",
+        **({} if clip is None else {"clip": clip}),
+    )
+    targets = read_store(str(output), "teacher-targets")
+    threshold = 0.3 if clip is None else clip
+    assert targets["teacher"]["clip_threshold"] == threshold
+    frames = np.array([[[0.2, 0.6], [0.3, 0.7]]] * 2, dtype=np.float32)
+    segments = command._pool_segment(frames, 0.5)
+    frames[frames <= threshold] = 0
+    segments[segments <= threshold] = 0
+    np.testing.assert_allclose(targets["frame_probabilities"][:], frames, atol=3e-4)
+    np.testing.assert_allclose(targets["probabilities"][:], segments, atol=1e-6)
 
 
 def test_indexed_training_store_is_supported(inputs, tmp_path, monkeypatch):
