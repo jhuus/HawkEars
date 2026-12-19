@@ -91,8 +91,8 @@ def test_analysis_page_uses_device_defaults_for_unset_project_settings(
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
 
-    assert [page.models.itemData(i) for i in range(page.models.count())] == [3, 6]
-    assert page.models.currentData() == 3
+    assert (page.models.minimum(), page.models.maximum()) == (1, 6)
+    assert page.models.value() == 3
 
     page.configure(
         {},
@@ -159,9 +159,18 @@ def test_analysis_page_defaults_to_six_models_for_cuda(tmp_path: Path, monkeypat
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
 
-    assert [page.models.itemData(i) for i in range(page.models.count())] == [3, 6]
-    assert page.models.currentData() == 6
+    assert (page.models.minimum(), page.models.maximum()) == (1, 6)
+    assert page.models.value() == 6
 
+    for count in range(1, 7):
+        page.configure(
+            {"max_models": count},
+            recording_directory=None,
+            recurse=False,
+            species_count=0,
+            editable=True,
+        )
+        assert page.current_settings()["max_models"] == count
     page.close()
     app.processEvents()
 

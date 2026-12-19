@@ -564,12 +564,9 @@ class AnalysisPage(QWidget):
                 lambda _checked=False, family=family: self._install_model(family)
             )
             self.model_install_buttons[family] = button
-        self.models = QComboBox()
-        self.models.addItem(self.tr("Fast (3)"), 3)
-        self.models.addItem(self.tr("Standard (6)"), 6)
-        self.models.setCurrentIndex(
-            self.models.findData(self._default_settings["max_models"])
-        )
+        self.models = QSpinBox()
+        self.models.setRange(1, 6)
+        self.models.setValue(int(self._default_settings["max_models"]))
         self.threads = QSpinBox()
         self.threads.setRange(1, 32)
         self.threads.setValue(int(self._default_settings["num_threads"]))
@@ -766,7 +763,7 @@ class AnalysisPage(QWidget):
         self.model_mode.currentIndexChanged.connect(self._model_mode_changed)
         self._update_model_controls()
         self.threshold.valueChanged.connect(self._threshold_changed)
-        self.models.currentIndexChanged.connect(self._emit_settings)
+        self.models.valueChanged.connect(self._emit_settings)
         self.threads.valueChanged.connect(self._emit_settings)
         self.output.currentIndexChanged.connect(self._label_format_changed)
         self.segment_length.valueChanged.connect(self._emit_settings)
@@ -786,11 +783,7 @@ class AnalysisPage(QWidget):
         self._loading = True
         defaults = self._default_settings
         self.threshold.setValue(float(settings.get("min_score", defaults["min_score"])))
-        # Map old project values to the nearest choice. Saved runs retain their original size.
-        ensemble_size = int(settings.get("max_models", defaults["max_models"]))
-        self.models.setCurrentIndex(
-            self.models.findData(3 if ensemble_size <= 4 else 6)
-        )
+        self.models.setValue(int(settings.get("max_models", defaults["max_models"])))
         index = self.model_mode.findData(settings.get("model_mode", "hawkears"))
         self.model_mode.setCurrentIndex(max(index, 0))
         self.threads.setValue(int(settings.get("num_threads", defaults["num_threads"])))
@@ -858,7 +851,7 @@ class AnalysisPage(QWidget):
         fixed_length = self.output.currentData() == "fixed"
         return {
             "min_score": self.threshold.value(),
-            "max_models": self.models.currentData(),
+            "max_models": self.models.value(),
             "model_mode": self.model_mode.currentData(),
             "num_threads": self.threads.value(),
             "segment_len": self.segment_length.value() if fixed_length else None,
@@ -3971,7 +3964,7 @@ class MainWindow(QMainWindow):
                 self.tr(
                     "<h2>Run inference</h2>"
                     "<p><b>Minimum score</b> excludes lower-confidence detections.</p>"
-                    "<p><b>HawkEars models</b> selects 3 or 6 models for the HawkEars ensemble. Using more "
+                    "<p><b>HawkEars models</b> selects 1 to 6 models for the HawkEars ensemble. Using more "
                     "models improves accuracy, but takes longer and uses more memory.</p>"
                     "<p>Increasing <b>Worker threads</b> may reduce elapsed time, but uses "
                     "more memory. There is usually little benefit to using more than three "
