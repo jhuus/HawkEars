@@ -365,12 +365,12 @@ class Analyzer:
                 start_seconds + 1.5,
             ]
         elif self.cfg.infer.max_models == 4:
-            # 3 at 1-second intervals, then 1 overlapping
+            # Stagger the four models across the default 2.5-second hop.
             initial_start_times = [
                 start_seconds,
-                start_seconds + 1,
+                start_seconds + 0.5,
                 start_seconds + 2,
-                start_seconds,
+                start_seconds + 1.5,
             ]
         elif self.cfg.infer.max_models == 3:
             # 3 at 1-second intervals
