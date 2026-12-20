@@ -21,7 +21,8 @@
       "birdcode": 0
     },
     "WECE": {
-      "hawkears": 0
+      "hawkears": 0.3333333333333333,
+      "birdnet": 0
     },
     "GR-SQRL-ARCT": {
       "birdnet": 0

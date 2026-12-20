@@ -43,6 +43,9 @@ omitted weight defaults to 1. Zero excludes that family for the class. For each
 frame, the weighted mean uses only available scores. Single-family modes ignore
 the file. An empty `weights` object gives all families equal weight.
 
+For Western Cattle-Egret (WECE), HawkEars and BirdCODE contribute in a 1:3
+ratio. BirdNET has zero weight in combined modes.
+
 For Canadian 2.4 mammals, the HawkEars to BirdNET ratios are 3:1 for Coyote,
 5:1 for Red Fox and 10:1 for Eastern Gray Squirrel. Other mapped mammals have
 zero BirdNET weight in combined modes. Striped Skunk has no BirdNET label.
