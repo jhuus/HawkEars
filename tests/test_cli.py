@@ -165,3 +165,17 @@ def test_minimum_label_length_validation():
             assert message in str(error)
         else:
             raise AssertionError("Expected invalid label length configuration")
+
+
+def test_analyze_scope_is_independent_of_model_mode(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "hawkears.commands._analyze.analyze",
+        lambda *args, **kwargs: calls.append((kwargs["scope"], kwargs["model_mode"])),
+    )
+    runner = CliRunner()
+    args = ["analyze", str(tmp_path), "--model-mode", "he+bc"]
+    assert runner.invoke(cli, args).exit_code == 0
+    assert runner.invoke(cli, args + ["--scope", "global"]).exit_code == 0
+    assert runner.invoke(cli, args + ["--scope", "other"]).exit_code == 2
+    assert calls == [("canada", "he+bc"), ("global", "he+bc")]

@@ -80,12 +80,17 @@ class Analyzer:
     """
 
     do_frames = False
+    global_catalog = None
     model_mode = "hawkears"
     model_families = ("hawkears",)
     _hawk_platt = (1.0, 0.0, 1e-7)
 
     def __init__(
-        self, cfg: HawkEarsBaseConfig, include_names: Collection[str] | None = None
+        self,
+        cfg: HawkEarsBaseConfig,
+        include_names: Collection[str] | None = None,
+        *,
+        scope="canada",
     ):
         self.cfg = cfg
         self.dataframes: list = []
@@ -95,9 +100,31 @@ class Analyzer:
         self._progress_lock = threading.Lock()
         self.model_mode = cfg.hawkears.model_mode
         self.model_families = parse_model_mode(self.model_mode)
-        self._weight_overrides = load_weight_overrides(cfg, self.model_families)
+        self._weight_overrides = load_weight_overrides(
+            cfg, self.model_families, scope=scope
+        )
+        if scope == "global":
+            from hawkears.core.global_scope import GlobalCatalog, full_checkpoint
+
+            self.global_catalog = GlobalCatalog()
+            if "birdcode" in self.model_families:
+                self._global_bc = self.global_catalog.mapping("birdcode")
+                cfg.hawkears.birdcode_checkpoint = str(
+                    full_checkpoint(
+                        cfg.hawkears.birdcode_checkpoint,
+                        self._global_bc["birdcode"]["labels_sha256"],
+                    )
+                )
         if "hawkears" in self.model_families:
             self._hawk_platt = calibration(cfg, "hawkears")
+        if self.global_catalog:
+            self.class_mgr = ClassManager(
+                cfg,
+                include_names,
+                apply_taxonomy=False,
+                class_rows=self.global_catalog.rows,
+            )
+        elif "hawkears" in self.model_families:
             self.class_mgr = ClassManager(cfg, include_names)
         else:
             self.class_mgr = ClassManager(
@@ -109,7 +136,11 @@ class Analyzer:
             if family != "hawkears"
         }
         if "birdnet" in self.model_families:
-            self._birdnet_snapshot = prepare_birdnet(cfg)
+            self._birdnet_snapshot = (
+                prepare_birdnet(cfg, self.global_catalog.birdnet_mapping())
+                if self.global_catalog
+                else prepare_birdnet(cfg)
+            )
 
     def _load_heuristics_manager(self, audio):
         """
@@ -193,20 +224,30 @@ class Analyzer:
             external = {}
             mappings = {}
             decode_errors = ()
-            if self.model_families != ("hawkears",):
+            projection = None
+            if self.global_catalog or self.model_families != ("hawkears",):
                 from britekit.core.frame_grid import frame_count
 
                 # Staggered HawkEars windows can extend before the requested start.
                 first_frame = frame_count(start_seconds, self.cfg.train.sed_fps)
                 classes = self.class_mgr.all_classes()
                 codes = [entry.model_code for entry in classes]
-                if predictor is not None and predictor.class_codes != codes:
+                if self.global_catalog and predictor is not None:
+                    projection = self.global_catalog.projection(predictor.class_codes)
+                    labeler = None
+                elif predictor is not None and predictor.class_codes != codes:
                     raise InferenceError("HawkEars checkpoint class order disagrees")
                 if "birdcode" in self.model_families:
                     from britekit.core.birdcode import BirdCodeDecodeError
 
                     external["birdcode"], mappings["birdcode"] = load_birdcode(
-                        self.cfg, codes
+                        self.cfg,
+                        codes,
+                        **(
+                            {"global_mapping": self._global_bc}
+                            if self.global_catalog
+                            else {}
+                        ),
                     )
                     decode_errors += (BirdCodeDecodeError,)
                 if "birdnet" in self.model_families:
@@ -324,7 +365,14 @@ class Analyzer:
                 frame_map = None
             elif top:
                 _, frame_map, _ = predictor.get_recording_scores(recording_path)
-            elif self.do_frames or external or self._hawk_platt[:2] != (1, 0):
+                if projection is not None and frame_map is not None:
+                    coverage = np.ones(len(frame_map), dtype=bool)
+            elif (
+                self.do_frames
+                or external
+                or projection
+                or self._hawk_platt[:2] != (1, 0)
+            ):
                 scored = predictor.get_overlapping_scores(
                     recording_path,
                     initial_start_times,
@@ -342,18 +390,26 @@ class Analyzer:
                 if frame_map is None and predictor is not None
                 else None
             )
-            if external and hawk_decode_error is None:
+            if (
+                external or (projection and frame_map is not None)
+            ) and hawk_decode_error is None:
                 maps = []
                 duration = None
                 if frame_map is not None:
                     duration = predictor.audio.seconds()
-                    maps.append(
-                        (
-                            scale_scores(frame_map, self._hawk_platt),
-                            coverage,
-                            np.ones(len(codes), dtype=bool),
+                    hawk_scores = scale_scores(frame_map, self._hawk_platt)
+                    if projection:
+                        maps.append(
+                            (
+                                projection.apply(hawk_scores),
+                                coverage,
+                                projection.coverage,
+                            )
                         )
-                    )
+                    else:
+                        maps.append(
+                            (hawk_scores, coverage, np.ones(len(codes), dtype=bool))
+                        )
                 try:
                     for family, backend in external.items():
                         result = backend.get_frame_map(
@@ -415,7 +471,7 @@ class Analyzer:
                 self._recording_finished(recording_path, progress_callback)
                 continue
 
-            if not external and self._hawk_platt[:2] != (1.0, 0.0):
+            if not external and not projection and self._hawk_platt[:2] != (1.0, 0.0):
                 frame_map = scale_scores(frame_map, self._hawk_platt)
                 if coverage is not None:
                     frame_map[~coverage] = 0
@@ -432,7 +488,8 @@ class Analyzer:
                     scores=frame_map,
                     frame_coverage=coverage,
                     class_codes=np.asarray(
-                        codes if external else predictor.class_codes, dtype=str
+                        codes if external or projection else predictor.class_codes,
+                        dtype=str,
                     ),
                     frame_rate=labeler.cfg.train.sed_fps,
                     **masks,
@@ -462,7 +519,13 @@ class Analyzer:
                 frame_map[~available] = -1
             if top:
                 start_frame = int(start_seconds * predictor.cfg.train.sed_fps)
-                predictor.show_scores(None, frame_map[start_frame:])
+                if projection:
+                    count = int(self.cfg.train.sed_fps * self.cfg.audio.spec_duration)
+                    peaks = frame_map[start_frame : start_frame + count].max(axis=0)
+                    for idx in np.argsort(-peaks)[:10]:
+                        logging.info("%s: %.4f", labeler._get_names()[idx], peaks[idx])
+                else:
+                    predictor.show_scores(None, frame_map[start_frame:])
 
             # update scores before output
             rarities_frame_map = self._update_frame_map(frame_map, recording_path)
@@ -538,7 +601,7 @@ class Analyzer:
                 break
 
         if thread_num == 1:
-            if not external:
+            if not external and not projection:
                 predictor.save_manifest(output_path)
             else:
                 self._save_external_manifest(output_path, predictor, mappings)
@@ -554,6 +617,16 @@ class Analyzer:
                 self._weight_overrides,
             ),
         }
+        if self.global_catalog:
+            metadata["scope"] = "global"
+            metadata["classes"] = [
+                {"name": entry.name, "code": entry.model_code}
+                for entry in self.class_mgr.all_classes()
+            ]
+            if predictor is not None:
+                metadata["hawkears_mapping_version"] = self.global_catalog.hawkears[
+                    "mapping_version"
+                ]
         for family, mapping in mappings.items():
             metadata[family] = {
                 "checkpoint": getattr(self.cfg.hawkears, f"{family}_checkpoint"),

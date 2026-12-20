@@ -26,7 +26,6 @@ from hawkears.core.analysis_result import (
     AnalysisResult,
 )
 
-
 _BIRDCODE_STARTUP_LOGGERS = {"gcsfs", "avex.io", "avex.models.utils.registry"}
 
 
@@ -92,6 +91,7 @@ def analyze(
     max_label_length: Optional[float] = None,
     min_label_length: Optional[float] = None,
     model_mode: Optional[str] = None,
+    scope: str = "canada",
     return_results: bool = False,
     progress_callback: Optional[Callable[[AnalysisProgress], None]] = None,
     recording_callback: Optional[Callable[[AnalysisRecordingResult], None]] = None,
@@ -162,6 +162,7 @@ def analyze(
     - data_root: Explicit HawkEars data directory. If omitted, legacy
       current-directory discovery is retained.
     - skip_unreadable: Log and skip recordings that fail to decode.
+    - scope: Use the Canadian catalog or the full global BirdNET catalog.
     - model_mode: Select HawkEars, BirdCODE, BirdNET, or a combination of model families.
     """
 
@@ -287,6 +288,27 @@ def analyze(
         if low_band is not None:
             cfg.hawkears.low_band_classifier = low_band
 
+        if scope not in ("canada", "global"):
+            raise ValueError("scope must be canada or global")
+        if scope == "global":
+            if any(
+                x is not None
+                for x in (
+                    cfg.hawkears.region,
+                    cfg.hawkears.latitude,
+                    cfg.hawkears.longitude,
+                    cfg.hawkears.filelist,
+                    occurrence_metadata,
+                )
+            ):
+                raise ValueError(
+                    "Global scope has no regional occurrence data. Omit location and filelist options."
+                )
+            if low_band:
+                raise ValueError("--low-band is only available for Canada")
+            cfg.hawkears.low_band_classifier = False
+            cfg.hawkears.heuristics_manager = None
+
         # Run inference
         if not uses_hawkears:
             available_models = 0
@@ -302,7 +324,13 @@ def analyze(
         if uses_hawkears and cfg.infer.max_models is None:
             cfg.infer.max_models = available_models
 
-        if not quiet and families != ("hawkears",):
+        start_time = time.time()
+        analyzer = (
+            Analyzer(cfg, include_names, scope=scope)
+            if scope == "global"
+            else Analyzer(cfg, include_names)
+        )
+        if not quiet and (scope == "global" or families != ("hawkears",)):
             names = {
                 "hawkears": f"HawkEars ({cfg.infer.max_models} models)",
                 "birdcode": "BirdCODE",
@@ -321,7 +349,13 @@ def analyze(
                     "For faster performance with lower accuracy, use the --models option to reduce ensemble size (e.g. --models 2)."
                 )
 
-            if cfg.hawkears.low_band_classifier:
+            from hawkears.heuristics.canada.low_band import selected_grouse
+
+            if not selected_grouse(analyzer.class_mgr):
+                logging.info(
+                    "Skipping low-band classifier because neither grouse species is selected."
+                )
+            elif cfg.hawkears.low_band_classifier:
                 logging.info(
                     "Low-band classifier for Ruffed/Spruce Grouse detection is enabled."
                 )
@@ -341,8 +375,6 @@ def analyze(
 
             logging.info("")  # blank line before progress bar
 
-        start_time = time.time()
-        analyzer = Analyzer(cfg, include_names)
         result = analyzer.run(
             input_path,
             output_path,
@@ -498,6 +530,13 @@ def analyze(
     help="Optional model count. If specified, use only this many models (i.e. checkpoints, or neural networks).",
 )
 @click.option(
+    "--scope",
+    type=click.Choice(["canada", "global"]),
+    default="canada",
+    show_default=True,
+    help="Select the Canadian catalog or the full BirdNET catalog independently of model mode.",
+)
+@click.option(
     "--model-mode",
     callback=_validate_model_mode,
     help=(
@@ -563,6 +602,7 @@ def _analyze_cmd(
     min_label_length: Optional[float],
     max_models: Optional[int],
     model_mode: Optional[str],
+    scope: str,
     label_field: Optional[str],
     recurse: bool,
     top: bool,
@@ -634,6 +674,7 @@ def _analyze_cmd(
             max_label_length=max_label_length,
             min_label_length=min_label_length,
             model_mode=model_mode,
+            scope=scope,
             raise_errors=True,
             cancellation_callback=cancel_requested.is_set,
             skip_unreadable=os.path.isdir(input_path) and not top,

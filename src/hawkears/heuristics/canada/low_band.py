@@ -16,6 +16,15 @@ from hawkears.core.config_loader import load_auxiliary_config, resolve_config_pa
 from hawkears.core.worker_models import Predictor
 
 
+def selected_grouse(class_mgr: ClassManager):
+    """Use embedded codes after resolving include, exclude and taxonomy settings."""
+    return [
+        info
+        for info in class_mgr.included_classes()
+        if info.model_code in {"RUGR", "SPGR"}
+    ]
+
+
 class LowBandHeuristics:
     """
     Handler for the low-band model used to detect RUGR drumming and SPGR wing claps.
@@ -29,6 +38,13 @@ class LowBandHeuristics:
         audio: Audio | None,
         device: str,
     ):
+        self.enabled = False
+        if not cfg.hawkears.low_band_classifier:
+            return
+        selected = selected_grouse(class_mgr)
+        if not selected:
+            return
+
         self.enabled = True
         self.cfg = self._init_config(cfg)
         if not self.enabled:
@@ -53,21 +69,17 @@ class LowBandHeuristics:
         # set, so public taxonomy must not be applied to it.
         low_band_class_mgr = ClassManager(self.cfg, apply_taxonomy=False)
         self.class_indexes = []
-        for name in ["Ruffed Grouse", "Spruce Grouse"]:
-            main_info = class_mgr.class_info_by_name(name)
-            low_band_info = low_band_class_mgr.class_info_by_name(name)
-            if main_info is None or low_band_info is None:
-                logging.error(
-                    f"{name} not found in models. Skipping low-band classifier."
-                )
-                self.enabled = False
-            elif main_info.include:
-                self.class_indexes.append((low_band_info.index, main_info.index))
+        for main_info in selected:
+            low_band_info = low_band_class_mgr.class_info_by_code(main_info.model_code)
+            if low_band_info is None:
+                logging.error("%s missing from low-band model.", main_info.model_code)
+                continue
+            self.class_indexes.append((low_band_info.index, main_info.index))
 
         logging.debug(f"LowBandHeuristics::__init__ {self.class_indexes=}")
 
         if len(self.class_indexes) == 0:
-            self.enabled = False  # RUGR and SPGR are excluded from output anyway
+            self.enabled = False
             return
 
         self.predictor = Predictor(self.cfg.misc.ckpt_folder, device, self.cfg)

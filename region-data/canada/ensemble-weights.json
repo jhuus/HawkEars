@@ -118,6 +118,51 @@
     },
     "SQRL-RED": {
       "birdnet": 0
+    },
+    "FROG-BULL": {
+      "birdnet": 0.2
+    },
+    "TOAD-AMER": {
+      "birdnet": 0.3333333333333333
+    },
+    "FROG-BOCH": {
+      "birdnet": 0.3333333333333333
+    },
+    "TOAD-CANA": {
+      "birdnet": 0
+    },
+    "FROG-GRTR": {
+      "birdnet": 0.3333333333333333
+    },
+    "TOAD-GBSP": {
+      "birdnet": 0
+    },
+    "TOAD-GRPL": {
+      "birdnet": 0
+    },
+    "FROG-GREN": {
+      "birdnet": 0
+    },
+    "FROG-LEOP": {
+      "birdnet": 0.1
+    },
+    "FROG-PACH": {
+      "birdnet": 0
+    },
+    "FROG-PICK": {
+      "birdnet": 0
+    },
+    "TOAD-PLSP": {
+      "birdnet": 0
+    },
+    "FROG-PEEP": {
+      "birdnet": 0.2
+    },
+    "TOAD-WEST": {
+      "birdnet": 0
+    },
+    "FROG-WOOD": {
+      "birdnet": 0.5
     }
   }
 }

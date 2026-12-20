@@ -64,7 +64,7 @@ def regional_class_rows(cfg):
     ]
 
 
-def load_birdcode(cfg, class_codes, *, device=None):
+def load_birdcode(cfg, class_codes, *, device=None, global_mapping=None):
     from britekit import BirdCodePredictor, util
 
     checkpoint = Path(cfg.hawkears.birdcode_checkpoint)
@@ -75,10 +75,13 @@ def load_birdcode(cfg, class_codes, *, device=None):
         raise InferenceError(
             f"BirdCODE checkpoint is incomplete or missing: {checkpoint}"
         )
-    path = _local_or_packaged(
-        cfg.hawkears.birdcode_mapping_file, "birdcode-mapping.json"
-    )
-    mapping = json.loads(path.read_bytes())
+    if global_mapping is None:
+        path = _local_or_packaged(
+            cfg.hawkears.birdcode_mapping_file, "birdcode-mapping.json"
+        )
+        mapping = json.loads(path.read_bytes())
+    else:
+        mapping = global_mapping
     if mapping["format_version"] != 1:
         raise InferenceError("Unsupported BirdCODE mapping format")
     return (
@@ -89,13 +92,17 @@ def load_birdcode(cfg, class_codes, *, device=None):
             device=device or util.get_device(),
             batch_size=cfg.hawkears.birdcode_batch_size,
             frame_rate=cfg.train.sed_fps,
-            output_labels=sorted(
-                {
-                    label
-                    for entry in mapping["classes"].values()
-                    if entry["enabled"]
-                    for label in entry["labels"]
-                }
+            output_labels=(
+                None
+                if global_mapping is not None
+                else sorted(
+                    {
+                        label
+                        for entry in mapping["classes"].values()
+                        if entry["enabled"]
+                        for label in entry["labels"]
+                    }
+                )
             ),
         ),
         mapping,
@@ -145,9 +152,12 @@ def validate_birdnet_snapshot(checkpoint, labels_path, mapping):
     return len(labels), indices
 
 
-def prepare_birdnet(cfg):
-    path = _local_or_packaged(cfg.hawkears.birdnet_mapping_file, "birdnet-mapping.json")
-    mapping = json.loads(path.read_bytes())
+def prepare_birdnet(cfg, mapping=None):
+    if mapping is None:
+        path = _local_or_packaged(
+            cfg.hawkears.birdnet_mapping_file, "birdnet-mapping.json"
+        )
+        mapping = json.loads(path.read_bytes())
     if mapping["format_version"] != 1:
         raise InferenceError("Unsupported BirdNET mapping format")
     directory = Path(cfg.hawkears.birdnet_checkpoint)
@@ -208,13 +218,17 @@ def scale_scores(scores, parameters):
     return expit(slope * logits + intercept).astype(scores.dtype)
 
 
-def load_weight_overrides(cfg, families):
+def load_weight_overrides(cfg, families, *, scope="canada"):
     """Read the regional weights once for a multi-family run."""
     if len(families) == 1:
         return {}
     region = default_package_region()
     path = Path(cfg.hawkears.ensemble_weights_file)
-    if not path.is_file() and path.parts[-2:] == ("data", "ensemble-weights.json"):
+    if scope == "global" and path.parts[-2:] == ("data", "ensemble-weights.json"):
+        from hawkears.core.global_scope import resource
+
+        path = resource("ensemble-weights.json")
+    elif not path.is_file() and path.parts[-2:] == ("data", "ensemble-weights.json"):
         path = ensemble_weights_resource(region)
     try:
         data = json.loads(path.read_bytes())
@@ -222,7 +236,7 @@ def load_weight_overrides(cfg, families):
         raise ValueError(f"Unable to load ensemble weights from {path}: {exc}") from exc
     if not isinstance(data, dict) or data.get("format_version") != 1:
         raise ValueError(f"Unsupported ensemble weights format in {path}")
-    if data.get("region", region.name) != region.name:
+    if data.get("region", scope) != scope:
         raise ValueError(f"Ensemble weights region mismatch in {path}")
     weights = data.get("weights")
     if not isinstance(weights, dict):

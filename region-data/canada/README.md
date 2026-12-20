@@ -49,6 +49,12 @@ zero BirdNET weight in combined modes. Striped Skunk has no BirdNET label.
 These provisional weights were selected using recording-level peaks at 0.70
 on paired mammal exports. Other-folder detections were a proxy for false positives.
 
+For Canadian amphibians, the HawkEars to BirdNET ratios are 2:1 for Wood Frog,
+3:1 for American Toad, Boreal Chorus Frog and Gray Treefrog, 5:1 for American
+Bullfrog and Spring Peeper, and 10:1 for Northern Leopard Frog. The other eight
+amphibians use HawkEars alone in combined modes. These ratios were selected
+using the same 0.70 threshold on 6,557 paired amphibian recordings.
+
 The wheel bundles this file directly. Initialization copies it to
 `data/ensemble-weights.json` and preserves existing local edits. Both `analyze`
 and `teacher-targets` use the packaged default when the local copy is absent.

@@ -87,8 +87,8 @@ This creates and populates several directories under the current working directo
 BirdCODE requires Python 3.12 or newer in a virtual environment. Install
 compatible torch, torchvision and torchaudio builds first, including the CUDA
 builds if desired. The BirdCODE assets include both Canada/Northern USA and
-Global outputs in one checkpoint. Global analysis support will be added later;
-current HawkEars analysis continues to use Canada/Northern USA.
+Global outputs in one checkpoint. Analysis defaults to `--scope canada`, which selects the
+regional BirdCODE head. Use `--scope global` for the original 9,422-label head.
 
 The full dual-scope model bundle and verified runtime wheel download automatically.
 Run:
@@ -111,6 +111,26 @@ Use `--models both` to also install the regular HawkEars checkpoints. Legacy
 regional archives and the private Linux transfer ZIP do not contain both scopes.
 See [the packaging notes](packaging/birdcode/README.md) for preparation,
 development installation and publication details.
+
+### Choosing the analysis catalog
+
+`--scope` selects output classes independently of the installed region and
+`--model-mode`. The default is `canada`. Global analysis uses 11,560 BirdNET
+classes in checkpoint order. Select BirdNET for complete coverage. HawkEars
+and BirdCODE contribute only to their mapped classes.
+
+```sh
+hawkears analyze recordings --scope global --model-mode bn -o global-results
+hawkears analyze recordings --scope global --model-mode he+bc+bn --threads 1 -o ensemble-results
+```
+
+Global labels default to BirdNET IDs prefixed with `BN-`. Duplicate common
+names include the ID in brackets. Missing eBird codes fall back to the global
+ID. Global ensembles use equal weights for available scores by default.
+Global mode skips Canadian heuristics and does not support regional occurrence
+or filelist options. A checkout with a pruned BirdCODE checkpoint can use the
+full bundle installed in the platform data directory. See the
+[global mappings](region-data/global/README.md) for coverage and proxies.
 
 ### Installing BirdNET for the CLI
 
