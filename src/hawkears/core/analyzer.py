@@ -258,12 +258,12 @@ class Analyzer:
             # # 3 at 1-second intervals, then overlap the next 3 with the first 3
             initial_start_times = [start_seconds, start_seconds + 1, start_seconds + 2]
         elif self.cfg.infer.max_models == 5:
-            # 3 at 1-second intervals, then 2 overlapping at 1.5-second intervals
+            # Cover all five half-second phases of the default 2.5-second hop.
             initial_start_times = [
                 start_seconds,
                 start_seconds + 1,
                 start_seconds + 2,
-                start_seconds,
+                start_seconds + 0.5,
                 start_seconds + 1.5,
             ]
         elif self.cfg.infer.max_models == 4:
