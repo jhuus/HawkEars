@@ -83,6 +83,8 @@ def test_local_teacher_merges_and_weights(tmp_path):
             data_root=str(root),
             checkpoint_path=str(data / "ckpt"),
             cfg_path=cfg_path,
+            # Compare fusion before output clipping discards low single-family scores.
+            clip=0,
             device=get_device(),
         )
         result = read_store(str(output), "teacher-targets")

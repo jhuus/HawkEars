@@ -22,6 +22,102 @@
     },
     "WECE": {
       "hawkears": 0
+    },
+    "GR-SQRL-ARCT": {
+      "birdnet": 0
+    },
+    "Bear": {
+      "birdnet": 0
+    },
+    "Bobcat": {
+      "birdnet": 0
+    },
+    "Lynx": {
+      "birdnet": 0
+    },
+    "GR-SQRL-COLU": {
+      "birdnet": 0
+    },
+    "Raccoon": {
+      "birdnet": 0
+    },
+    "Cougar": {
+      "birdnet": 0
+    },
+    "Cat": {
+      "birdnet": 0
+    },
+    "Dog": {
+      "birdnet": 0
+    },
+    "SQRL-FOX": {
+      "birdnet": 0
+    },
+    "Elk": {
+      "birdnet": 0
+    },
+    "SQRL-FLY": {
+      "birdnet": 0
+    },
+    "FOX-GRAY": {
+      "birdnet": 0
+    },
+    "Wolf": {
+      "birdnet": 0
+    },
+    "Groundhog": {
+      "birdnet": 0
+    },
+    "CHPM-LEAST": {
+      "birdnet": 0
+    },
+    "Moose": {
+      "birdnet": 0
+    },
+    "Pika": {
+      "birdnet": 0
+    },
+    "Porcupine": {
+      "birdnet": 0
+    },
+    "GR-SQRL-RICH": {
+      "birdnet": 0
+    },
+    "GR-SQRL-13LN": {
+      "birdnet": 0
+    },
+    "CHPM-TOWN": {
+      "birdnet": 0
+    },
+    "DEER-WHTL": {
+      "birdnet": 0
+    },
+    "Boar": {
+      "birdnet": 0
+    },
+    "MARMOT-YB": {
+      "birdnet": 0
+    },
+    "CHPM-EAST": {
+      "birdnet": 0
+    },
+    "Coyote": {
+      "birdnet": 0.3333333333333333
+    },
+    "FOX-RED": {
+      "birdnet": 0.2
+    },
+    "PR-DOG-BLTL": {
+      "birdnet": 0
+    },
+    "SQRL-DOUG": {
+      "birdnet": 0
+    },
+    "SQRL-GRAY": {
+      "birdnet": 0.1
+    },
+    "SQRL-RED": {
+      "birdnet": 0
     }
   }
 }

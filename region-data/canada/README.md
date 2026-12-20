@@ -43,6 +43,12 @@ omitted weight defaults to 1. Zero excludes that family for the class. For each
 frame, the weighted mean uses only available scores. Single-family modes ignore
 the file. An empty `weights` object gives all families equal weight.
 
+For Canadian 2.4 mammals, the HawkEars to BirdNET ratios are 3:1 for Coyote,
+5:1 for Red Fox and 10:1 for Eastern Gray Squirrel. Other mapped mammals have
+zero BirdNET weight in combined modes. Striped Skunk has no BirdNET label.
+These provisional weights were selected using recording-level peaks at 0.70
+on paired mammal exports. Other-folder detections were a proxy for false positives.
+
 The wheel bundles this file directly. Initialization copies it to
 `data/ensemble-weights.json` and preserves existing local edits. Both `analyze`
 and `teacher-targets` use the packaged default when the local copy is absent.
@@ -92,7 +98,7 @@ With BirdCODE also installed, use `--model-mode bc+bn` to combine them.
 To use a different directory, set `hawkears.birdnet_checkpoint` in the YAML
 configuration.
 
-`birdnet-mapping.json` covers the full 404-class Canadian catalog. Its installed
+`birdnet-mapping.json` covers the 435-class Canadian 2.4 catalog. Its installed
 copy is `install/canada/data/birdnet-mapping.json`. Keep both copies in sync and
 bump `mapping_version` when the mapping changes.
 
