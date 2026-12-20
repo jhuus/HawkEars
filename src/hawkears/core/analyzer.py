@@ -17,7 +17,7 @@ from britekit import util
 from britekit.core.exceptions import InferenceError
 
 from hawkears.core.config import HawkEarsBaseConfig
-from hawkears.core.class_manager import ClassManager
+from hawkears.core.class_manager import ClassManager, checkpoint_class_rows
 from hawkears.core.analysis_result import (
     AnalysisProgress,
     AnalysisRecordingResult,
@@ -39,6 +39,7 @@ from hawkears.core.model_modes import (
     parse_model_mode,
     prepare_birdnet,
     regional_class_rows,
+    regional_birdcode_mapping,
     scale_scores,
 )
 
@@ -108,13 +109,15 @@ class Analyzer:
 
             self.global_catalog = GlobalCatalog()
             if "birdcode" in self.model_families:
-                self._global_bc = self.global_catalog.mapping("birdcode")
+                self._birdcode_mapping = self.global_catalog.mapping("birdcode")
                 cfg.hawkears.birdcode_checkpoint = str(
                     full_checkpoint(
                         cfg.hawkears.birdcode_checkpoint,
-                        self._global_bc["birdcode"]["labels_sha256"],
+                        self._birdcode_mapping["birdcode"]["labels_sha256"],
                     )
                 )
+        elif "birdcode" in self.model_families:
+            self._birdcode_mapping = regional_birdcode_mapping(cfg)
         if "hawkears" in self.model_families:
             self._hawk_platt = calibration(cfg, "hawkears")
         if self.global_catalog:
@@ -140,6 +143,63 @@ class Analyzer:
                 prepare_birdnet(cfg, self.global_catalog.birdnet_mapping())
                 if self.global_catalog
                 else prepare_birdnet(cfg)
+            )
+
+        self._validate_selection(scope)
+
+    def _validate_selection(self, scope):
+        """Reject explicitly requested labels without a positive-weight source."""
+        manager = self.class_mgr
+        if not manager.include_set:
+            return
+        codes = sorted(manager.explicit_codes)
+        weights = family_weights(self.model_families, codes, self._weight_overrides)
+        supported = set()
+        for i, family in enumerate(self.model_families):
+            if family == "birdnet":
+                covered = self._birdnet_snapshot[3].keys()
+            elif family == "birdcode":
+                entries = self._birdcode_mapping["classes"]
+                covered = {
+                    code for code in codes if entries.get(code, {}).get("enabled")
+                }
+            elif self.global_catalog:
+                # The installed checkpoint may not contain every mapped source.
+                source_codes = [row[1] for row in checkpoint_class_rows(self.cfg)]
+                projection = self.global_catalog.projection(source_codes)
+                covered = {
+                    code
+                    for code in codes
+                    if projection.coverage[self.global_catalog.indices[code]]
+                }
+            else:
+                # In Canada the class manager itself comes from the HE checkpoint.
+                covered = manager.explicit_codes
+            supported.update(
+                code
+                for j, code in enumerate(codes)
+                if code in covered and (weights is None or weights[i][j] > 0)
+            )
+
+        problems = []
+        unsupported = manager.explicit_codes - supported
+        if unsupported:
+            labels = sorted(
+                f"{info.name} ({info.model_code})"
+                for info in manager.all_classes()
+                if info.model_code in unsupported
+            )
+            problems.append(
+                "No selected model with positive weight supports " + ", ".join(labels)
+            )
+        if manager.unknown_labels:
+            problems.append(
+                "Unknown include labels: " + ", ".join(sorted(manager.unknown_labels))
+            )
+        if problems:
+            raise InferenceError(
+                f"Invalid selection for scope {scope}, model mode {self.model_mode}. "
+                + ". ".join(problems)
             )
 
     def _load_heuristics_manager(self, audio):
@@ -243,11 +303,8 @@ class Analyzer:
                     external["birdcode"], mappings["birdcode"] = load_birdcode(
                         self.cfg,
                         codes,
-                        **(
-                            {"global_mapping": self._global_bc}
-                            if self.global_catalog
-                            else {}
-                        ),
+                        mapping=self._birdcode_mapping,
+                        full_head=self.global_catalog is not None,
                     )
                     decode_errors += (BirdCodeDecodeError,)
                 if "birdnet" in self.model_families:

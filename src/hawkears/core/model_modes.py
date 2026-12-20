@@ -64,7 +64,14 @@ def regional_class_rows(cfg):
     ]
 
 
-def load_birdcode(cfg, class_codes, *, device=None, global_mapping=None):
+def regional_birdcode_mapping(cfg):
+    path = _local_or_packaged(
+        cfg.hawkears.birdcode_mapping_file, "birdcode-mapping.json"
+    )
+    return json.loads(path.read_bytes())
+
+
+def load_birdcode(cfg, class_codes, *, device=None, mapping=None, full_head=False):
     from britekit import BirdCodePredictor, util
 
     checkpoint = Path(cfg.hawkears.birdcode_checkpoint)
@@ -75,13 +82,8 @@ def load_birdcode(cfg, class_codes, *, device=None, global_mapping=None):
         raise InferenceError(
             f"BirdCODE checkpoint is incomplete or missing: {checkpoint}"
         )
-    if global_mapping is None:
-        path = _local_or_packaged(
-            cfg.hawkears.birdcode_mapping_file, "birdcode-mapping.json"
-        )
-        mapping = json.loads(path.read_bytes())
-    else:
-        mapping = global_mapping
+    if mapping is None:
+        mapping = regional_birdcode_mapping(cfg)
     if mapping["format_version"] != 1:
         raise InferenceError("Unsupported BirdCODE mapping format")
     return (
@@ -94,7 +96,7 @@ def load_birdcode(cfg, class_codes, *, device=None, global_mapping=None):
             frame_rate=cfg.train.sed_fps,
             output_labels=(
                 None
-                if global_mapping is not None
+                if full_head
                 else sorted(
                     {
                         label

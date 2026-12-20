@@ -13,6 +13,22 @@ from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.taxonomy import TaxonomyError, load_taxonomy
 
 
+def checkpoint_class_rows(cfg: HawkEarsBaseConfig):
+    ckpt_paths = sorted(glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.ckpt")))
+    if not ckpt_paths:
+        raise Exception(f"Error. No checkpoints found in {cfg.misc.ckpt_folder}")
+    model = load_from_checkpoint(ckpt_paths[0])
+    return list(
+        zip(
+            model.train_class_names,
+            model.train_class_codes,
+            model.train_class_alt_names,
+            model.train_class_alt_codes,
+            strict=True,
+        )
+    )
+
+
 class ClassManager:
     def __init__(
         self,
@@ -57,21 +73,7 @@ class ClassManager:
             raise Exception(f"Error processing {cfg.hawkears.exclude_list}: {e}")
 
         if class_rows is None:
-            ckpt_paths = sorted(glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.ckpt")))
-            if not ckpt_paths:
-                raise Exception(
-                    f"Error. No checkpoints found in {cfg.misc.ckpt_folder}"
-                )
-            model = load_from_checkpoint(ckpt_paths[0])
-            class_rows = list(
-                zip(
-                    model.train_class_names,
-                    model.train_class_codes,
-                    model.train_class_alt_names,
-                    model.train_class_alt_codes,
-                    strict=True,
-                )
-            )
+            class_rows = checkpoint_class_rows(cfg)
         overrides = load_taxonomy(cfg.hawkears.taxonomy_file) if apply_taxonomy else {}
         unmatched_codes = set(overrides)
 
@@ -85,6 +87,8 @@ class ClassManager:
         self.index_dict: dict[int, ClassInfo] = {}  # index -> ClassInfo
         self._all_classes: list[ClassInfo] = []
         self._included_classes: list[ClassInfo] = []
+        self.explicit_codes: set[str] = set()
+        self.unknown_labels = set(self.include_set or ())
         for i, (model_name, model_code, model_alt_name, model_alt_code) in enumerate(
             class_rows
         ):
@@ -120,6 +124,9 @@ class ClassManager:
                 )
                 if value
             }
+            if self.include_set is not None and accepted_labels & self.include_set:
+                self.explicit_codes.add(model_code)
+                self.unknown_labels.difference_update(accepted_labels)
             if accepted_labels & self.exclude_set or (
                 self.include_set is not None and not accepted_labels & self.include_set
             ):

@@ -283,7 +283,7 @@ The `analyze` command requires an input path, supplied either as a positional ar
 * `--rtype <format type>`
     * Output format type. Options are "audacity", "csv", or "raven". Default="audacity". To get multiple output formats, specify "audacity+csv" for example. Only the first three characters are needed, so you could specify "aud+csv+rav" to get all three output formats.
 * `--include <text file>`
-    * Path to text file listing common names of classes to include. If specified, exclude all other classes.
+    * List one class name or code per line. Analysis stops before processing recordings if any entry is unknown or unsupported by every selected model with positive weight. Single-family runs ignore ensemble weights. Without an include list, unsupported classes are skipped.
 * `--exclude <text file>`
     * Path to text file listing common names of classes to exclude. If specified, include all other species. Review the default file in data/exclude.txt, and be sure to specify classes such as Noise and Other, which should always be excluded.
 * `--seg <seconds>`

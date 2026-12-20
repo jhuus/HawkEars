@@ -479,7 +479,7 @@ def analyze(
 @click.option(
     "--include",
     type=click.Path(file_okay=True, dir_okay=False, exists=True),
-    help="Path to text file listing common names of species to include. If specified, exclude all other species. "
+    help="Path to a file listing class names or codes. Each must be supported by a selected model with positive weight. "
     "Defaults to value in config file.",
 )
 @click.option(
