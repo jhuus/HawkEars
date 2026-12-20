@@ -2,20 +2,24 @@ audio:
   spec_duration: 3.0
   spec_height: 192
   spec_width: 384
-  min_freq: 200
+  min_freq: 50
   max_freq: 13000
   win_length: .058
   sampling_rate: 28000
   choose_channel: true
   use_spec_cache: true
+  convert_to_db: true
+  top_db: 80
 infer:
   min_score: 0.7
-  audio_power: 0.7
+  audio_power: 1.0
   segment_len: null
   label_field: "codes"
-  scaling_coefficient: 0.8784
-  scaling_intercept: 1.5570
+  scaling_coefficient: 0.7289
+  scaling_intercept: 1.2903
 hawkears:
+  max_label_length: null
+  max_label_length_merge_threshold: 0.5
   heuristics_manager: "hawkears.heuristics.canada.main.CanadaHeuristicsManager"
   taxonomy_file: "data/taxonomy.csv"
   save_rarities: true

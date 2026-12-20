@@ -54,8 +54,11 @@ and occurrence filtering. The low-band heuristic uses its optional auxiliary
 grouse checkpoint in any mode when enabled and installed. Use `--threads` to set
 the maximum concurrent recording workers. Each worker loads the selected models.
 
-From this checkout, use `--cfg region-data/canada/hawkears-prerelease-calibration.yaml`
-to enable the pre-release HawkEars calibration in modes that include HawkEars.
+For the five final HawkEars 2.4 checkpoints, pass
+`--cfg region-data/canada/hawkears-2.4-calibration.yaml` in modes that include
+HawkEars. This selects all five models and applies Platt scaling once to their
+averaged 4 Hz probabilities. Keep all five models enabled with this fit.
+The earlier prerelease configuration is for the six-model ensemble only.
 
 Use `--rtype frames` to inspect the 4 Hz scores and coverage masks before detection filtering. In HawkEars-only mode this export also precedes the optional ensemble Platt transform, so it can be used to fit that transform.
 
