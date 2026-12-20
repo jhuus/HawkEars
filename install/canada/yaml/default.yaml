@@ -15,9 +15,12 @@ infer:
   audio_power: 1.0
   segment_len: null
   label_field: "codes"
-  scaling_coefficient: 0.7289
-  scaling_intercept: 1.2903
+  scaling_coefficient: 1.0
+  scaling_intercept: 0.0
 hawkears:
+  hawkears_platt_slope: 0.7289
+  hawkears_platt_intercept: 1.2903
+  hawkears_platt_epsilon: 1.0e-07
   max_label_length: null
   max_label_length_merge_threshold: 0.5
   heuristics_manager: "hawkears.heuristics.canada.main.CanadaHeuristicsManager"
