@@ -175,7 +175,7 @@ def unstalled_playback_progress_us(
 def analysis_setting_defaults(paths: ApplicationPaths) -> dict[str, object]:
     """Return the GUI inference defaults for the current device."""
     config = get_config(data_root=paths.data_root)
-    max_models = 6 if util.get_device() == "cuda" else 3
+    max_models = 4 if util.get_device() == "cuda" else 2
     return {
         "min_score": float(config.infer.min_score),
         "max_models": max_models,
@@ -565,7 +565,7 @@ class AnalysisPage(QWidget):
             )
             self.model_install_buttons[family] = button
         self.models = QSpinBox()
-        self.models.setRange(1, 6)
+        self.models.setRange(1, 4)
         self.models.setValue(int(self._default_settings["max_models"]))
         self.threads = QSpinBox()
         self.threads.setRange(1, 32)
@@ -3964,7 +3964,7 @@ class MainWindow(QMainWindow):
                 self.tr(
                     "<h2>Run inference</h2>"
                     "<p><b>Minimum score</b> excludes lower-confidence detections.</p>"
-                    "<p><b>HawkEars models</b> selects 1 to 6 models for the HawkEars ensemble. Using more "
+                    "<p><b>HawkEars models</b> selects 1 to 4 models for the HawkEars ensemble. Using more "
                     "models improves accuracy, but takes longer and uses more memory.</p>"
                     "<p>Increasing <b>Worker threads</b> may reduce elapsed time, but uses "
                     "more memory. There is usually little benefit to using more than three "

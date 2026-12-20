@@ -322,7 +322,7 @@ def analyze(
             )
 
         if uses_hawkears and cfg.infer.max_models is None:
-            cfg.infer.max_models = available_models
+            cfg.infer.max_models = min(4, available_models)
 
         start_time = time.time()
         analyzer = (
@@ -526,8 +526,8 @@ def analyze(
 @click.option(
     "--models",
     "max_models",
-    type=click.IntRange(1, 6),
-    help="Optional model count. If specified, use only this many models (i.e. checkpoints, or neural networks).",
+    type=click.IntRange(1, 4),
+    help="Number of HawkEars models. Defaults to 4 on CUDA and 2 on CPU or MPS.",
 )
 @click.option(
     "--scope",

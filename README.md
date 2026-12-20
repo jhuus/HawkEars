@@ -244,7 +244,7 @@ When possible, you should provide locations and dates to the analyze command. In
 
 ### Specifying Ensemble Size
 
-The `--models` option lets you set the number of models in the main ensemble, from 1 to 6. Fewer models make analysis faster but may reduce accuracy. The default is all six models with CUDA, or three with CPU or Apple Metal acceleration.
+The `--models` option lets you set the number of models in the main ensemble, from 1 to 4. Fewer models make analysis faster but may reduce accuracy. The default is four models with CUDA, or two with CPU or Apple Metal (MPS) acceleration.
 
 ### Enabling or Disabling the Low-band Classifier
 

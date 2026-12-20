@@ -34,7 +34,7 @@ from hawkears.gui.ui.main_window import (
 
 @pytest.mark.parametrize(
     ("device", "configured_models", "checkpoint_count", "expected_models"),
-    (("cpu", 3, 0, 3), ("mps", 3, 0, 3), ("cuda", None, 7, 6)),
+    (("cpu", 2, 0, 2), ("mps", 2, 0, 2), ("cuda", None, 7, 4)),
 )
 def test_analysis_defaults_choose_model_count_for_device(
     tmp_path: Path,
@@ -91,7 +91,7 @@ def test_analysis_page_uses_device_defaults_for_unset_project_settings(
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
 
-    assert (page.models.minimum(), page.models.maximum()) == (1, 6)
+    assert (page.models.minimum(), page.models.maximum()) == (1, 4)
     assert page.models.value() == 3
 
     page.configure(
@@ -144,13 +144,13 @@ def test_analysis_page_offers_resume_with_current_thread_count(
     app.processEvents()
 
 
-def test_analysis_page_defaults_to_six_models_for_cuda(tmp_path: Path, monkeypatch):
+def test_analysis_page_defaults_to_four_models_for_cuda(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(
         main_window,
         "analysis_setting_defaults",
         lambda paths: {
             "min_score": 0.7,
-            "max_models": 6,
+            "max_models": 4,
             "num_threads": 3,
             "segment_len": None,
             "max_label_length": None,
@@ -159,10 +159,10 @@ def test_analysis_page_defaults_to_six_models_for_cuda(tmp_path: Path, monkeypat
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
 
-    assert (page.models.minimum(), page.models.maximum()) == (1, 6)
-    assert page.models.value() == 6
+    assert (page.models.minimum(), page.models.maximum()) == (1, 4)
+    assert page.models.value() == 4
 
-    for count in range(1, 7):
+    for count in range(1, 5):
         page.configure(
             {"max_models": count},
             recording_directory=None,

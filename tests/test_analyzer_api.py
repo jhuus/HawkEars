@@ -460,3 +460,23 @@ def test_minimum_label_length_does_not_filter_fixed_labels():
     dataframe = pd.DataFrame([{"start_time": 0.0, "end_time": 0.25, "score": 0.8}])
 
     assert analyzer._filter_short_dataframe_labels(dataframe) is dataframe
+
+
+@pytest.mark.parametrize("device, expected", [("cuda", 4), ("cpu", 2), ("mps", 2)])
+def test_default_ensemble_size(tmp_path, monkeypatch, device, expected):
+    from unittest.mock import patch
+
+    from hawkears.commands import _analyze
+
+    monkeypatch.setattr(_analyze.util, "get_device", lambda: device)
+    folder = tmp_path / "data" / "ckpt"
+    folder.mkdir(parents=True)
+    for i in range(5):
+        (folder / f"{i}.ckpt").touch()
+        (folder / f"{i}.onnx").touch()
+
+    with patch("hawkears.core.analyzer.Analyzer") as analyzer:
+        _analyze.analyze(
+            input_path=str(tmp_path), data_root=tmp_path, quiet=True, raise_errors=True
+        )
+        assert analyzer.call_args.args[0].infer.max_models == expected

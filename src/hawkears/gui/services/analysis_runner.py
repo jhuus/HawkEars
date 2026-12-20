@@ -195,7 +195,11 @@ class AnalysisRunner(QObject):
                 min_label_length=self._optional_float(
                     self.settings.get("min_label_length")
                 ),
-                max_models=int(str(self.settings.get("max_models", 6))),
+                max_models=(
+                    int(str(self.settings["max_models"]))
+                    if "max_models" in self.settings
+                    else None
+                ),
                 model_mode=str(self.settings.get("model_mode", "hawkears")),
                 label_field="names",
                 recurse=self.recurse,
