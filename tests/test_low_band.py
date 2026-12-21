@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 
 from hawkears.core.class_manager import ClassManager
@@ -50,3 +51,26 @@ def test_low_band_selection(tmp_path, monkeypatch, include, exclude, enabled, ex
         init_config.assert_not_called()
         manager.assert_not_called()
         predictor.assert_not_called()
+
+
+def test_shared_audio_uses_low_band_checkpoint_settings():
+    handler = low_band.LowBandHeuristics.__new__(low_band.LowBandHeuristics)
+    handler.enabled = True
+    handler.shared_audio = True
+    handler.class_indexes = [(0, 1)]
+    handler.cfg = HawkEarsBaseConfig()
+    handler.cfg.audio.convert_to_db = True
+    resolved = HawkEarsBaseConfig()
+    resolved.audio.convert_to_db = False
+    handler.predictor = Mock(cfg=resolved)
+
+    def score(path, start, *, use_loaded_audio):
+        assert use_loaded_audio
+        handler.predictor.audio.set_config.assert_called_once_with(resolved)
+        return None, np.array([[0.95], [0.25]]), [start]
+
+    handler.predictor.get_recording_scores.side_effect = score
+    frame_map = np.array([[0.1, 0.2], [0.3, 0.8]])
+    handler("grouse.wav", frame_map, 0.0)
+    np.testing.assert_allclose(frame_map, [[0.1, 0.95], [0.3, 0.8]])
+    assert handler.cfg.audio.convert_to_db

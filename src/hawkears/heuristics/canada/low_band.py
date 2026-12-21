@@ -104,10 +104,10 @@ class LowBandHeuristics:
         if not self.enabled:
             return
 
-        # Calling set_config triggers a resample and ensures it uses the
-        # correct spectrogram parameters
         if self.shared_audio:
-            self.predictor.audio.set_config(self.cfg)
+            # Resample with the checkpoint settings resolved by Predictor.
+            # The inherited main-model config can enable dB conversion here.
+            self.predictor.audio.set_config(self.predictor.cfg)
         _, low_band_frame_map, _ = self.predictor.get_recording_scores(
             recording_path, start_seconds, use_loaded_audio=self.shared_audio
         )
