@@ -210,7 +210,7 @@ The Reports page summarizes analysis coverage, review queues and review progress
 
 **Export detections** creates a detailed CSV containing all detections or selected review states, optionally filtered by species or review queue.
 
-Global reports include BirdNET IDs alongside public species codes. In global audio labels, the default is the eBird code when available and the BirdNET ID otherwise. Choose **BirdNET ID** for consistent global identifiers. Canadian projects use species codes by default and offer eBird codes as the alternate.
+Global reports include BirdNET IDs alongside public species codes. In global audio labels, the default is the eBird code when available and the BirdNET ID otherwise. Choose **BirdNET ID** for consistent global identifiers. Canadian projects use species codes by default. The **eBird code** option keeps the same species code for mammals, amphibians and Rooster.
 
 **Export audio labels** creates one Audacity label file or Raven selection table per recording, or a CSV for all recordings. You can export current reviewed results or the original analysis results, choose default codes, alternate codes, common names or scientific names for labels, and control which review states are included. If recordings share a filename stem, exports use relative paths with file extensions to distinguish them. Existing label files are overwritten by default. Clear **Overwrite existing labels** to stop instead when a planned output file already exists.
 

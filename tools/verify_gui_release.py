@@ -5,6 +5,7 @@ No model downloads or changes to existing projects are made.
 """
 
 import argparse
+import csv
 from dataclasses import asdict
 from importlib import resources, util
 from pathlib import Path
@@ -12,6 +13,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
+import torch
 from britekit import util as britekit_util
 from PySide6.QtCore import QCoreApplication
 
@@ -33,6 +35,35 @@ COVERAGE = {
     "birdcode+birdnet": (392, 11560),
     "hawkears+birdcode+birdnet": (431, 11560),
 }
+
+
+def verify_alternate_codes(root: Path) -> None:
+    """Compare installed data and every main checkpoint with the bundled catalog."""
+    catalog = package_resources(default_package_region()).joinpath(
+        "data", "classes.csv"
+    )
+    with catalog.open("r", encoding="utf-8-sig") as stream:
+        expected = {row["Code"]: row["AltCode"] for row in csv.DictReader(stream)}
+    if not all(expected.values()) or len(set(expected.values())) != len(expected):
+        raise ValueError("Missing or duplicate Canadian alternate codes")
+    with (root / "data/classes.csv").open(encoding="utf-8-sig") as stream:
+        installed = {row["Code"]: row["AltCode"] for row in csv.DictReader(stream)}
+    if installed != expected:
+        raise ValueError("Installed Canadian codes differ from the bundled catalog")
+    checkpoints = sorted((root / "data/ckpt").glob("*.ckpt"))
+    if len(checkpoints) != 4:
+        raise ValueError("Expected four main HawkEars checkpoints")
+    for path in checkpoints:
+        metadata = torch.load(path, map_location="meta", weights_only=True)[
+            "hyper_parameters"
+        ]
+        codes = metadata["train_class_codes"]
+        alternate = metadata["train_class_alt_codes"]
+        if (
+            len(codes) != len(expected)
+            or dict(zip(codes, alternate, strict=True)) != expected
+        ):
+            raise ValueError(f"Canadian alternate codes differ in {path.name}")
 
 
 def verify(
@@ -98,6 +129,7 @@ def main() -> None:
     root = args.data_root.expanduser().resolve()
     print("Testing", hawkears.__file__, flush=True)
     started = perf_counter()
+    verify_alternate_codes(root)
     for scope in ("canada", "global"):
         definitions = (
             load_global_catalog()

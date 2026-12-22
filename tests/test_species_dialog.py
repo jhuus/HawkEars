@@ -219,3 +219,67 @@ def test_full_catalog_roundtrip_and_reselection(tmp_path, world):
     assert {item.id for item in db.species.list_project_species()} == {
         ids[item.canonical_key] for item in world[:10]
     }
+
+
+def test_canadian_alternate_codes_match_cli(canada):
+    from hawkears.core.class_manager import ClassManager
+    from hawkears.core.config import HawkEarsBaseConfig
+    from hawkears.core.model_modes import regional_class_rows
+
+    cfg = HawkEarsBaseConfig()
+    cfg.hawkears.class_catalog = str(
+        Path(__file__).resolve().parents[1] / "install/canada/data/classes.csv"
+    )
+    cfg.infer.label_field = "alt_codes"
+    manager = ClassManager(
+        cfg, include_names=[], class_rows=regional_class_rows(cfg), apply_taxonomy=False
+    )
+    nonbirds = [item for item in canada if not is_bird(item)]
+    assert len(nonbirds) == 48
+    assert all(item.ebird_code == item.species_code for item in nonbirds)
+    for item in canada:
+        assert item.ebird_code
+        info = manager.class_info_by_label_field(item.ebird_code)
+        assert info.code == item.species_code
+        assert manager.effective_label(item.ebird_code) == item.ebird_code
+
+
+def test_canadian_project_backfills_missing_alternate_codes(canada, tmp_path):
+    from dataclasses import replace
+
+    from hawkears.gui.services.label_export_runner import LabelExportRunner
+
+    by_code = {item.species_code: item for item in canada}
+    db = ProjectDatabase.create(tmp_path / "legacy.hawkears", "Legacy")
+    db.species.set_project_species_from_catalog(
+        [
+            replace(by_code["Bear"], ebird_code=None),
+            replace(by_code["Dog"], ebird_code="local"),
+        ]
+    )
+    bear, dog = db.species.list_project_species()
+    recording = db.recordings.add(tmp_path / "survey.wav")
+    run = db.analysis.create_run(
+        "old", {}, species_ids=[bear.id], recording_ids=[recording.id]
+    )
+    db.detections.create_inferred(
+        recording.id, db.analysis.item_ids(run)[recording.id], bear.id, 0, 1000, 0.9
+    )
+    db.species.reconcile_catalog_keys(canada)
+    db.species.reconcile_catalog_keys(canada)
+    assert db.species.get(dog.id).ebird_code == "local"
+    assert db.species.list_for_analysis_run(run) == [replace(bear, ebird_code="Bear")]
+    assert db.detections.list_results(run)[0].ebird_code == "Bear"
+    runner = LabelExportRunner(
+        db.path,
+        tmp_path / "labels",
+        output_format="audacity",
+        run_id=run,
+        revision_mode="current",
+        data_root=tmp_path,
+        label_field="alt_code",
+    )
+    runner.run()
+    assert (
+        tmp_path / "labels/survey_scores.txt"
+    ).read_text() == "0.000\t1.000\tBear;0.900\n"

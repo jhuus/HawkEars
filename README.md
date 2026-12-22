@@ -342,7 +342,7 @@ The `analyze` command requires an input path, supplied either as a positional ar
     * HawkEars analysis uses an ensemble of up to 6 main models (neural networks). Specify a smaller value here for faster performance but slightly reduced accuracy. The default is 6 with CUDA, or 3 with CPU or Apple Metal acceleration.
 * `--label <value>`
     * Field used to identify species in output labels.
-    * Valid values are "codes" (default, banding codes in Canada and eBird codes where available globally), "names" (common names), "alt-codes" (eBird codes in Canada, BirdNET IDs globally) and "alt-names" (scientific names).
+    * Valid values are "codes" (default, species codes in Canada and eBird codes where available globally), "names" (common names), "alt-codes" (eBird codes where available in Canada, otherwise species codes, and BirdNET IDs globally) and "alt-names" (scientific names).
 
 The following are "flag" options, which are used with no corresponding parameter:
 

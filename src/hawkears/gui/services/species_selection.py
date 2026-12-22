@@ -26,11 +26,11 @@ def global_bird_keys() -> frozenset[str]:
 def is_bird(item: SpeciesDefinition) -> bool:
     if item.canonical_key.startswith("birdnet:"):
         return item.canonical_key in global_bird_keys()
-    # Canadian mammal entries lack eBird codes. Amphibians use local codes
-    # in the alternate-code column. Domestic Rooster is included as a bird.
+    # Mammals and amphibians repeat the Canadian code in the alternate
+    # column. Domestic Rooster follows that convention but is a bird.
     code = item.canonical_key.removeprefix("hawkears:")
     return code == "Rooster" or bool(
-        item.ebird_code and not code.startswith(("FROG-", "TOAD-"))
+        item.ebird_code and item.ebird_code not in (code, item.species_code)
     )
 
 

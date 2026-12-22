@@ -144,6 +144,19 @@ def ensemble_weights_resource(region: PackageRegion) -> Traversable:
 def regional_catalog_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     """Use current model identities for a legacy Canadian catalog."""
     data = package_resources(default_package_region()).joinpath("data")
+    # Early 2.4 catalogs left mammal alternate codes blank. Fill only
+    # missing values for known Canadian codes, preserving local edits.
+    if any(not row["AltCode"] for row in rows):
+        with data.joinpath("classes.csv").open("r", encoding="utf-8-sig") as stream:
+            alternates = {row["Code"]: row["AltCode"] for row in csv.DictReader(stream)}
+        rows = [
+            (
+                {**row, "AltCode": alternates[row["Code"]]}
+                if not row["AltCode"] and row["Code"] in alternates
+                else row
+            )
+            for row in rows
+        ]
     codes = {row["Code"].strip() for row in rows}
     legacy = {"Canine", "Squirrel"} <= codes
     resource = data.joinpath(

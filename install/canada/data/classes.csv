@@ -21,7 +21,7 @@ American Wigeon,AMWI,Mareca americana,amewig
 American Woodcock,AMWO,Scolopax minor,amewoo
 Ancient Murrelet,ANMU,Synthliboramphus antiquus,ancmur
 Anna's Hummingbird,ANHU,Calypte anna,annhum
-Arctic Ground Squirrel,GR-SQRL-ARCT,Urocitellus parryii,
+Arctic Ground Squirrel,GR-SQRL-ARCT,Urocitellus parryii,GR-SQRL-ARCT
 Arctic Tern,ARTE,Sterna paradisaea,arcter
 Atlantic Puffin,ATPU,Fratercula arctica,atlpuf
 Baird's Sandpiper,BASA,Calidris bairdii,baisan
@@ -39,7 +39,7 @@ Bell's Vireo,BEVI,Vireo bellii,belvir
 Belted Kingfisher,BEKI,Megaceryle alcyon,belkin1
 Bewick's Wren,BEWR,Thryomanes bewickii,bewwre
 Bicknell's Thrush,BITH,Catharus bicknelli,bicthr
-Black Bear,Bear,Ursus americanus,
+Black Bear,Bear,Ursus americanus,Bear
 Black Guillemot,BLGU,Cepphus grylle,blkgui
 Black Oystercatcher,BLOY,Haematopus bachmani,blkoys
 Black Rail,BLRA,Laterallus jamaicensis,blkrai
@@ -56,7 +56,7 @@ Black-crowned Night Heron,BCNH,Nycticorax nycticorax,bcnher
 Black-footed Albatross,BFAL,Phoebastria nigripes,bkfalb
 Black-headed Grosbeak,BHGR,Pheucticus melanocephalus,bkhgro
 Black-legged Kittiwake,BLKI,Rissa tridactyla,bklkit
-Black-tailed Prairie Dog,PR-DOG-BLTL,Cynomys ludovicianus,
+Black-tailed Prairie Dog,PR-DOG-BLTL,Cynomys ludovicianus,PR-DOG-BLTL
 Black-throated Blue Warbler,BTBW,Setophaga caerulescens,btbwar
 Black-throated Gray Warbler,BTYW,Setophaga nigrescens,btywar
 Black-throated Green Warbler,BTNW,Setophaga virens,btnwar
@@ -67,7 +67,7 @@ Blue-gray Gnatcatcher,BGGN,Polioptila caerulea,buggna
 Blue-headed Vireo,BHVI,Vireo solitarius,buhvir
 Blue-winged Teal,BWTE,Spatula discors,buwtea
 Blue-winged Warbler,BWWA,Vermivora cyanoptera,buwwar
-Bobcat,Bobcat,Lynx rufus,
+Bobcat,Bobcat,Lynx rufus,Bobcat
 Bobolink,BOBO,Dolichonyx oryzivorus,boboli
 Bohemian Waxwing,BOWA,Bombycilla garrulus,bohwax
 Bonaparte's Gull,BOGU,Chroicocephalus philadelphia,bongul
@@ -90,7 +90,7 @@ California Quail,CAQU,Callipepla californica,calqua
 California Scrub-Jay,CASJ,Aphelocoma californica,cowscj1
 Canada Goose,CANG,Branta canadensis,cangoo
 Canada Jay,CAJA,Perisoreus canadensis,gryjay
-Canada Lynx,Lynx,Lynx canadensis,
+Canada Lynx,Lynx,Lynx canadensis,Lynx
 Canada Warbler,CAWA,Cardellina canadensis,canwar
 Canadian Toad,TOAD-CANA,Anaxyrus hemiophrys,TOAD-CANA
 Cape May Warbler,CMWA,Setophaga tigrina,camwar
@@ -111,7 +111,7 @@ Clapper Rail,CLRA,Rallus crepitans,clarai11
 Clark's Nutcracker,CLNU,Nucifraga columbiana,clanut
 Clay-colored Sparrow,CCSP,Spizella pallida,clcspa
 Cliff Swallow,CLSW,Petrochelidon pyrrhonota,cliswa
-Columbian Ground Squirrel,GR-SQRL-COLU,Urocitellus columbianus,
+Columbian Ground Squirrel,GR-SQRL-COLU,Urocitellus columbianus,GR-SQRL-COLU
 Common Eider,COEI,Somateria mollissima,comeid
 Common Gallinule,COGA,Gallinula galeata,comgal1
 Common Goldeneye,COGO,Bucephala clangula,comgol
@@ -121,28 +121,28 @@ Common Merganser,COME,Mergus merganser,commer
 Common Murre,COMU,Uria aalge,commur
 Common Nighthawk,CONI,Chordeiles minor,comnig
 Common Poorwill,COPO,Phalaenoptilus nuttallii,compoo
-Common Raccoon,Raccoon,Procyon lotor,
+Common Raccoon,Raccoon,Procyon lotor,Raccoon
 Common Raven,CORA,Corvus corax,comrav
 Common Tern,COTE,Sterna hirundo,comter
 Common Yellowthroat,COYE,Geothlypis trichas,comyel
 Connecticut Warbler,CONW,Oporornis agilis,conwar
 Cooper's Hawk,COHA,Astur cooperii,coohaw
-Cougar,Cougar,Puma concolor,
-Coyote,Coyote,Canis latrans,
+Cougar,Cougar,Puma concolor,Cougar
+Coyote,Coyote,Canis latrans,Coyote
 Dark-eyed Junco,DEJU,Junco hyemalis,daejun
 Dickcissel,DICK,Spiza americana,dickci
-Domestic Cat,Cat,Felis catus,
-Domestic Dog,Dog,Canis familiaris,
+Domestic Cat,Cat,Felis catus,Cat
+Domestic Dog,Dog,Canis familiaris,Dog
 Double-crested Cormorant,DCCO,Nannopterum auritum,doccor
-Douglas's Squirrel,SQRL-DOUG,Tamiasciurus douglasii,
+Douglas's Squirrel,SQRL-DOUG,Tamiasciurus douglasii,SQRL-DOUG
 Downy Woodpecker,DOWO,Dryobates pubescens,dowwoo
 Dunlin,DUNL,Calidris alpina,dunlin
 Dusky Flycatcher,DUFL,Empidonax oberholseri,dusfly
 Eared Grebe,EAGR,Podiceps nigricollis,eargre
 Eastern Bluebird,EABL,Sialia sialis,easblu
-Eastern Chipmunk,CHPM-EAST,Tamias striatus,
-Eastern Fox Squirrel,SQRL-FOX,Sciurus niger,
-Eastern Gray Squirrel,SQRL-GRAY,Sciurus carolinensis,
+Eastern Chipmunk,CHPM-EAST,Tamias striatus,CHPM-EAST
+Eastern Fox Squirrel,SQRL-FOX,Sciurus niger,SQRL-FOX
+Eastern Gray Squirrel,SQRL-GRAY,Sciurus carolinensis,SQRL-GRAY
 Eastern Kingbird,EAKI,Tyrannus tyrannus,easkin
 Eastern Meadowlark,EAME,Sturnella magna,easmea
 Eastern Phoebe,EAPH,Sayornis phoebe,easpho
@@ -150,14 +150,14 @@ Eastern Screech-Owl,EASO,Megascops asio,easowl1
 Eastern Towhee,EATO,Pipilo erythrophthalmus,eastow
 Eastern Whip-poor-will,EWPW,Antrostomus vociferus,easwpw1
 Eastern Wood-Pewee,EAWP,Contopus virens,eawpew
-Elk,Elk,Cervus canadensis,
+Elk,Elk,Cervus canadensis,Elk
 Eurasian Collared-Dove,EUCD,Streptopelia decaocto,eucdov
 European Starling,EUST,Sturnus vulgaris,eursta
 Evening Grosbeak,EVGR,Hesperiphona vespertina,evegro
 Field Sparrow,FISP,Spizella pusilla,fiespa
 Fish Crow,FICR,Corvus ossifragus,fiscro
 Flammulated Owl,FLOW,Psiloscops flammeolus,flaowl
-Flying Squirrel,SQRL-FLY,Glaucomys sabrinus/volans,
+Flying Squirrel,SQRL-FLY,Glaucomys sabrinus/volans,SQRL-FLY
 Forster's Tern,FOTE,Sterna forsteri,forter
 Fox Sparrow,FOSP,Passerella iliaca,foxspa
 Franklin's Gull,FRGU,Leucophaeus pipixcan,fragul
@@ -171,10 +171,10 @@ Golden-winged Warbler,GWWA,Vermivora chrysoptera,gowwar
 Grasshopper Sparrow,GRSP,Ammodramus savannarum,graspa
 Gray Catbird,GRCA,Dumetella carolinensis,grycat
 Gray Flycatcher,GRFL,Empidonax wrightii,gryfly
-Gray Fox,FOX-GRAY,Urocyon cinereoargenteus,
+Gray Fox,FOX-GRAY,Urocyon cinereoargenteus,FOX-GRAY
 Gray Partridge,GRAP,Perdix perdix,grypar
 Gray Treefrog,FROG-GRTR,Hyla versicolor,FROG-GRTR
-Gray Wolf,Wolf,Canis lupus,
+Gray Wolf,Wolf,Canis lupus,Wolf
 Gray-cheeked Thrush,GCTH,Catharus minimus,gycthr
 Gray-crowned Rosy-Finch,GCRF,Leucosticte tephrocotis,gcrfin
 Gray-headed Chickadee,GHCH,Poecile cinctus,gyhchi
@@ -192,7 +192,7 @@ Greater Yellowlegs,GRYE,Tringa melanoleuca,greyel
 Green Frog,FROG-GREN,Lithobates clamitans,FROG-GREN
 Green Heron,GRHE,Butorides virescens,grnher
 Green-winged Teal,GWTE,Anas crecca,gnwtea
-Groundhog,Groundhog,Marmota monax,
+Groundhog,Groundhog,Marmota monax,Groundhog
 Hairy Woodpecker,HAWO,Leuconotopicus villosus,haiwoo
 Hammond's Flycatcher,HAFL,Empidonax hammondii,hamfly
 Harlequin Duck,HADU,Histrionicus histrionicus,harduc
@@ -220,7 +220,7 @@ Lark Bunting,LARB,Calamospiza melanocorys,larbun
 Lark Sparrow,LASP,Chondestes grammacus,larspa
 Lazuli Bunting,LAZB,Passerina amoena,lazbun
 Least Bittern,LEBI,Botaurus exilis,leabit
-Least Chipmunk,CHPM-LEAST,Neotamias minimus,
+Least Chipmunk,CHPM-LEAST,Neotamias minimus,CHPM-LEAST
 Least Flycatcher,LEFL,Empidonax minimus,leafly
 Least Sandpiper,LESA,Calidris minutilla,leasan
 LeConte's Sparrow,LCSP,Ammospiza leconteii,lecspa
@@ -243,7 +243,7 @@ Marbled Godwit,MAGO,Limosa fedoa,margod
 Marbled Murrelet,MAMU,Brachyramphus marmoratus,marmur
 Marsh Wren,MAWR,Cistothorus palustris,marwre
 Merlin,MERL,Falco columbarius,merlin
-Moose,Moose,Alces alces,
+Moose,Moose,Alces alces,Moose
 Mountain Bluebird,MOBL,Sialia currucoides,moublu
 Mountain Chickadee,MOCH,Poecile gambeli,mouchi
 Mourning Dove,MODO,Zenaida macroura,moudov
@@ -285,7 +285,7 @@ Philadelphia Vireo,PHVI,Vireo philadelphicus,phivir
 Pickerel Frog,FROG-PICK,Lithobates palustris,FROG-PICK
 Pied-billed Grebe,PBGR,Podilymbus podiceps,pibgre
 Pigeon Guillemot,PIGU,Cepphus columba,piggui
-Pika,Pika,Ochotona princeps,
+Pika,Pika,Ochotona princeps,Pika
 Pileated Woodpecker,PIWO,Dryocopus pileatus,pilwoo
 Pine Grosbeak,PIGR,Pinicola enucleator,pingro
 Pine Siskin,PISI,Spinus pinus,pinsis
@@ -293,7 +293,7 @@ Pine Warbler,PIWA,Setophaga pinus,pinwar
 Pink-footed Shearwater,PFSH,Ardenna creatopus,pifshe
 Plains Spadefoot Toad,TOAD-PLSP,Spea bombifrons,TOAD-PLSP
 Pomarine Jaeger,POJA,Stercorarius pomarinus,pomjae
-Porcupine,Porcupine,Erethizon dorsatum,
+Porcupine,Porcupine,Erethizon dorsatum,Porcupine
 Prairie Warbler,PRAW,Setophaga discolor,prawar
 Prothonotary Warbler,PROW,Protonotaria citrea,prowar
 Purple Finch,PUFI,Haemorhous purpureus,purfin
@@ -302,8 +302,8 @@ Purple Sandpiper,PUSA,Calidris maritima,pursan
 Pygmy Nuthatch,PYNU,Sitta pygmaea,pygnut
 Razorbill,RAZO,Alca torda,razorb
 Red Crossbill,RECR,Loxia curvirostra,redcro
-Red Fox,FOX-RED,Vulpes vulpes,
-Red Squirrel,SQRL-RED,Tamiasciurus hudsonicus,
+Red Fox,FOX-RED,Vulpes vulpes,FOX-RED
+Red Squirrel,SQRL-RED,Tamiasciurus hudsonicus,SQRL-RED
 Red-bellied Woodpecker,RBWO,Melanerpes carolinus,rebwoo
 Red-breasted Merganser,RBME,Mergus serrator,rebmer
 Red-breasted Nuthatch,RBNU,Sitta canadensis,rebnut
@@ -320,7 +320,7 @@ Red-winged Blackbird,RWBL,Agelaius phoeniceus,rewbla
 Redhead,REDH,Aythya americana,redhea
 Redpoll,REDP,Acanthis flammea,comred
 Rhinoceros Auklet,RHAU,Cerorhinca monocerata,rhiauk
-Richardson's Ground Squirrel,GR-SQRL-RICH,Urocitellus richardsonii,
+Richardson's Ground Squirrel,GR-SQRL-RICH,Urocitellus richardsonii,GR-SQRL-RICH
 Ring-billed Gull,RBGU,Larus delawarensis,ribgul
 Ring-necked Duck,RNDU,Aythya collaris,rinduc
 Ring-necked Pheasant,RNEP,Phasianus colchicus,rinphe1
@@ -364,7 +364,7 @@ Sprague's Pipit,SPPI,Anthus spragueii,sprpip
 Spring Peeper,FROG-PEEP,Pseudacris crucifer,FROG-PEEP
 Spruce Grouse,SPGR,Canachites canadensis,sprgro
 Steller's Jay,STJA,Cyanocitta stelleri,stejay
-Striped Skunk,Skunk,Mephitis mephitis,
+Striped Skunk,Skunk,Mephitis mephitis,Skunk
 Summer Tanager,SUTA,Piranga rubra,sumtan
 Surfbird,SURF,Calidris virgata,surfbi
 Swainson's Hawk,SWHA,Buteo swainsoni,swahaw
@@ -372,8 +372,8 @@ Swainson's Thrush,SWTH,Catharus ustulatus,swathr
 Swamp Sparrow,SWSP,Melospiza georgiana,swaspa
 Tennessee Warbler,TEWA,Leiothlypis peregrina,tenwar
 Thick-billed Longspur,TBLO,Rhynchophanes mccownii,mcclon
-Thirteen-lined Ground Squirrel,GR-SQRL-13LN,Ictidomys tridecemlineatus,
-Townsend's Chipmunk,CHPM-TOWN,Neotamias townsendii,
+Thirteen-lined Ground Squirrel,GR-SQRL-13LN,Ictidomys tridecemlineatus,GR-SQRL-13LN
+Townsend's Chipmunk,CHPM-TOWN,Neotamias townsendii,CHPM-TOWN
 Townsend's Solitaire,TOSO,Myadestes townsendi,towsol
 Townsend's Warbler,TOWA,Setophaga townsendi,towwar
 Tree Swallow,TRES,Tachycineta bicolor,treswa
@@ -406,11 +406,11 @@ White-crowned Sparrow,WCSP,Zonotrichia leucophrys,whcspa
 White-eyed Vireo,WEVI,Vireo griseus,whevir
 White-headed Woodpecker,WHWO,Dryobates albolarvatus,whhwoo
 White-rumped Sandpiper,WRSA,Calidris fuscicollis,whrsan
-White-tailed Deer,DEER-WHTL,Odocoileus virginianus,
+White-tailed Deer,DEER-WHTL,Odocoileus virginianus,DEER-WHTL
 White-tailed Ptarmigan,WTPT,Lagopus leucura,whtpta1
 White-throated Sparrow,WTSP,Zonotrichia albicollis,whtspa
 White-winged Crossbill,WWCR,Loxia leucoptera,whwcro
-Wild Boar,Boar,Sus scrofa,
+Wild Boar,Boar,Sus scrofa,Boar
 Wild Turkey,WITU,Meleagris gallopavo,wiltur
 Willet,WILL,Tringa semipalmata,willet1
 Williamson's Sapsucker,WISA,Sphyrapicus thyroideus,wilsap
@@ -426,7 +426,7 @@ Wood Thrush,WOTH,Hylocichla mustelina,woothr
 Worm-eating Warbler,WEWA,Helmitheros vermivorum,woewar1
 Yellow Rail,YERA,Coturnicops noveboracensis,yelrai
 Yellow-bellied Flycatcher,YBFL,Empidonax flaviventris,yebfly
-Yellow-bellied Marmot,MARMOT-YB,Marmota flaviventris,
+Yellow-bellied Marmot,MARMOT-YB,Marmota flaviventris,MARMOT-YB
 Yellow-bellied Sapsucker,YBSA,Sphyrapicus varius,yebsap
 Yellow-billed Cuckoo,YBCU,Coccyzus americanus,yebcuc
 Yellow-breasted Chat,YBCH,Icteria virens,yebcha

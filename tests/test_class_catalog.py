@@ -71,7 +71,7 @@ def test_development_catalog_accepts_directory_column(tmp_path: Path):
     )
     definitions = load_class_catalog(catalog, include_birdcode=True)
     assert [item.species_code for item in definitions] == ["Bear", "CASJ", "WECE"]
-    assert definitions[0].ebird_code is None
+    assert definitions[0].ebird_code == "Bear"
 
 
 def test_canadian_catalog_upgrades_legacy_selection_in_memory(tmp_path: Path):

@@ -138,7 +138,8 @@ def analyze(
       fixed-length; otherwise they are variable-length.
     - label_field (str, optional): Use "names" for common names or "alt_names" for scientific names.
       In global scope, "codes" (default) uses eBird codes when available and "alt_codes" uses BirdNET IDs.
-      In Canada, "codes" uses banding codes and "alt_codes" uses eBird codes.
+      In Canada, "codes" uses species codes and "alt_codes" uses eBird codes where available,
+      otherwise species codes.
     - recurse (bool, optional): If true, process sub-directories of the input directory.
     - top (bool, optional): If true, show the top scores for the first spectrogram, then stop.
     - low_band (bool, optional): If specified, override the default setting to enable or disable the low-band classifier.
@@ -578,7 +579,7 @@ def analyze(
     type=str,
     help='Use "names" for common names or "alt_names" for scientific names. '
     'Globally, "codes" (default) uses eBird codes where available and "alt_codes" uses BirdNET IDs. '
-    'In Canada, "codes" uses banding codes (default) and "alt_codes" uses eBird codes.',
+    'In Canada, "codes" uses species codes (default) and "alt_codes" uses eBird codes where available, otherwise species codes.',
 )
 @click.option(
     "--recurse",

@@ -136,16 +136,22 @@ class SpeciesRepository:
             connection.close()
 
     def reconcile_catalog_keys(self, definitions: Sequence[SpeciesDefinition]) -> None:
-        """Keep project IDs and references when a model code changes."""
-        keys = {item.canonical_key for item in definitions}
+        """Refresh missing alternate codes and renamed keys without replacing IDs."""
+        by_key = {item.canonical_key: item for item in definitions}
         by_ebird = {item.ebird_code: item for item in definitions if item.ebird_code}
         with transaction(self.database_path) as connection:
             saved = connection.execute(
                 "SELECT id, canonical_key, ebird_code, species_code, scientific_name "
-                "FROM species WHERE source = 'hawkears' AND ebird_code IS NOT NULL"
+                "FROM species WHERE source = 'hawkears'"
             ).fetchall()
             for row in saved:
-                if row["canonical_key"] in keys:
+                current = by_key.get(row["canonical_key"])
+                if current is not None:
+                    if current.ebird_code and not row["ebird_code"]:
+                        connection.execute(
+                            "UPDATE species SET ebird_code = ? WHERE id = ?",
+                            (current.ebird_code, row["id"]),
+                        )
                     continue
                 item = by_ebird.get(row["ebird_code"])
                 if item is None or not (
