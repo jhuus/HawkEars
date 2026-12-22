@@ -124,9 +124,19 @@ hawkears analyze recordings --scope global --model-mode bn -o global-results
 hawkears analyze recordings --scope global --model-mode he+bc+bn --threads 1 -o ensemble-results
 ```
 
-Global labels default to BirdNET IDs prefixed with `BN-`. Duplicate common
-names include the ID in brackets. Missing eBird codes fall back to the global
-ID. Global ensembles use equal weights for available scores by default.
+Global labels default to eBird codes. Duplicate common names include the
+BirdNET ID in brackets. For European Goldfinch, the label options are
+
+| Option | Global output |
+| --- | --- |
+| `--label names` | European Goldfinch |
+| `--label alt_names` | Carduelis carduelis |
+| `--label codes` (default) | eurgol |
+| `--label alt_codes` | BN-2922 |
+
+If an eBird code is unavailable, `--label codes` falls back to the BirdNET ID.
+
+Global ensembles use equal weights for available scores by default.
 Global mode skips Canadian heuristics and does not support regional occurrence
 or filelist options. A checkout with a pruned BirdCODE checkpoint can use the
 full bundle installed in the platform data directory. See the
@@ -232,7 +242,7 @@ This will analyze the recording(s) included in the recordings directory. The def
 
 The `--rtype` option lets you specify Audacity, [Raven](https://www.ravensoundsoftware.com/), CSV or a combination. For example, to get Raven and CSV output, specify "--rtype raven+csv".
 
-By default, species are identified using [4-letter banding codes](https://www.birdpop.org/pages/birdSpeciesCodes.php), but common names can be shown instead using the "--label names" option. You can also specify "--label alt-names" for scientific names and "--label alt-codes" for 6-letter codes. The numeric suffix on each label is a confidence score; higher scores indicate stronger model predictions.
+In Canadian scope, species are identified by default using [4-letter banding codes](https://www.birdpop.org/pages/birdSpeciesCodes.php), but common names can be shown instead using the "--label names" option. You can also specify "--label alt-names" for scientific names and "--label alt-codes" for 6-letter codes. The numeric suffix on each label is a confidence score; higher scores indicate stronger model predictions.
 
 ### Including or Excluding Species
 
@@ -310,7 +320,7 @@ The `analyze` command requires an input path, supplied either as a positional ar
     * HawkEars analysis uses an ensemble of up to 6 main models (neural networks). Specify a smaller value here for faster performance but slightly reduced accuracy. The default is 6 with CUDA, or 3 with CPU or Apple Metal acceleration.
 * `--label <value>`
     * Field used to identify species in output labels.
-    * Valid values are "codes" (4-letter banding codes, the default), "names" (common names), "alt-codes" (6-letter banding codes) and "alt-names" (scientific names).
+    * Valid values are "codes" (default, banding codes in Canada and eBird codes where available globally), "names" (common names), "alt-codes" (eBird codes in Canada, BirdNET IDs globally) and "alt-names" (scientific names).
 
 The following are "flag" options, which are used with no corresponding parameter:
 

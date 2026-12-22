@@ -497,6 +497,40 @@ def test_minimum_label_length_does_not_filter_fixed_labels():
     assert analyzer._filter_short_dataframe_labels(dataframe) is dataframe
 
 
+@pytest.mark.parametrize(
+    "scope, mode, label, expected",
+    [
+        ("global", "bn", None, "codes"),
+        ("global", "bc", None, "codes"),
+        ("global", "bc+bn", None, "codes"),
+        ("global", "he", None, "codes"),
+        ("global", "bn", "names", "names"),
+        ("global", "bn", "alt_codes", "alt_codes"),
+        ("global", "bn", "alt_names", "alt_names"),
+        ("global", "bc", "alt_names", "alt_names"),
+        ("global", "bc", "alt-names", "alt_names"),
+        ("canada", "bn", None, "codes"),
+    ],
+)
+def test_scope_label_defaults(tmp_path, scope, mode, label, expected):
+    from unittest.mock import patch
+
+    from hawkears.commands import _analyze
+
+    (tmp_path / "data" / "ckpt").mkdir(parents=True)
+    with patch("hawkears.core.analyzer.Analyzer") as analyzer:
+        _analyze.analyze(
+            input_path=str(tmp_path),
+            data_root=tmp_path,
+            scope=scope,
+            model_mode=mode,
+            label_field=label,
+            quiet=True,
+            raise_errors=True,
+        )
+        assert analyzer.call_args.args[0].infer.label_field == expected
+
+
 @pytest.mark.parametrize("device, expected", [("cuda", 4), ("cpu", 2), ("mps", 2)])
 def test_default_ensemble_size(tmp_path, monkeypatch, device, expected):
     from unittest.mock import patch

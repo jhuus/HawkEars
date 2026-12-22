@@ -126,7 +126,7 @@ class Analyzer:
             self._hawk_platt = calibration(cfg, "hawkears")
         if self.global_catalog:
             self.class_mgr = ClassManager(
-                cfg,
+                self.global_catalog.label_config(cfg),
                 include_names,
                 apply_taxonomy=False,
                 class_rows=self.global_catalog.rows,
@@ -338,7 +338,7 @@ class Analyzer:
                     from britekit.core.score_labeler import ScoreLabeler
 
                     labeler = ScoreLabeler(
-                        self.cfg,
+                        self.class_mgr.cfg,
                         [entry.name for entry in classes],
                         [entry.code for entry in classes],
                         [entry.alt_name for entry in classes],

@@ -134,8 +134,9 @@ def analyze(
     - num_threads (int, optional): Number of threads to use for processing.
     - segment_len (float, optional): Fixed segment length in seconds. If specified, labels are
       fixed-length; otherwise they are variable-length.
-    - label_field (str, optional): Type of label to output: "codes" (4-letter), "names" (common names),
-      "alt_codes" (6-letter), or "alt_names" (scientific names).
+    - label_field (str, optional): Use "names" for common names or "alt_names" for scientific names.
+      In global scope, "codes" (default) uses eBird codes when available and "alt_codes" uses BirdNET IDs.
+      In Canada, "codes" uses banding codes and "alt_codes" uses eBird codes.
     - recurse (bool, optional): If true, process sub-directories of the input directory.
     - top (bool, optional): If true, show the top scores for the first spectrogram, then stop.
     - low_band (bool, optional): If specified, override the default setting to enable or disable the low-band classifier.
@@ -229,9 +230,7 @@ def analyze(
             "alt-names": "alt_names",
         }
 
-        if label_field is None:
-            label_field = cfg.infer.label_field
-        else:
+        if label_field is not None:
             if label_field in label_map:
                 label_field = label_map[label_field]
             if label_field in valid_labels:
@@ -565,10 +564,9 @@ def analyze(
     "--label",
     "label_field",
     type=str,
-    help='Optional label field. Valid values are "codes", "names", "alt_codes" and "alt_names"."'
-    " Defaults to the value specified in default.yaml."
-    '"codes" outputs 4-letter species codes, while "names" outputs common names, '
-    '"alt_names" outputs scientific names and "alt_codes" outputs 6-letter species codes.',
+    help='Use "names" for common names or "alt_names" for scientific names. '
+    'Globally, "codes" (default) uses eBird codes where available and "alt_codes" uses BirdNET IDs. '
+    'In Canada, "codes" uses banding codes (default) and "alt_codes" uses eBird codes.',
 )
 @click.option(
     "--recurse",

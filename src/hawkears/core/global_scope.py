@@ -2,6 +2,7 @@
 
 from collections import Counter
 import csv
+from copy import deepcopy
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -53,6 +54,18 @@ class GlobalCatalog:
                 name = f"{name} [{code}]"
             self.rows.append((name, code, row["AltName"], row["AltCode"] or code))
         self.hawkears = self.mapping("hawkears")
+
+    @staticmethod
+    def label_config(cfg):
+        """Translate public label choices without changing catalog keys or manifests."""
+        # The catalog stores BirdNET IDs in Code and eBird codes in AltCode.
+        fields = {"codes": "alt_codes", "alt_codes": "codes"}
+        field = cfg.infer.label_field
+        if field not in fields:
+            return cfg
+        label_cfg = deepcopy(cfg)
+        label_cfg.infer.label_field = fields[field]
+        return label_cfg
 
     def mapping(self, family):
         data = json.loads(resource(f"{family}-mapping.json").read_bytes())

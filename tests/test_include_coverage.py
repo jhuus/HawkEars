@@ -65,3 +65,23 @@ def test_global_selection_checks_installed_hawkears_codes(cfg, monkeypatch):
         analyzer.Analyzer(cfg, {"BN-7001", "BN-3", "BN-7092"}, scope="global")
     assert "BN-3" in str(exc.value) and "BN-7092" in str(exc.value)
     assert "BN-7001" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "field, goldfinch",
+    [("codes", "eurgol"), ("alt_codes", "BN-2922")],
+)
+def test_global_code_labels_preserve_model_ids(cfg, monkeypatch, field, goldfinch):
+    cfg.hawkears.model_mode = "bn"
+    cfg.infer.label_field = field
+    monkeypatch.setattr(
+        analyzer,
+        "prepare_birdnet",
+        lambda cfg, mapping: (None, {}, 2, {"BN-2922": 0, "BN-15": 1}),
+    )
+    run = analyzer.Analyzer(cfg, {"eurgol", "BN-15"}, scope="global")
+    manager = run.class_mgr
+    assert manager.class_info_by_label_field(goldfinch).model_code == "BN-2922"
+    # Acanthis cabaret has no eBird code in the global catalog.
+    assert manager.class_info_by_label_field("BN-15").model_code == "BN-15"
+    assert cfg.infer.label_field == field
