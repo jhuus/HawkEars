@@ -191,47 +191,54 @@ class SpeciesRepository:
         """Upsert supported classes and make them the project's target species."""
         with transaction(self.database_path) as connection:
             _check_catalog(connection, definitions)
-            species_ids: list[int] = []
-            for definition in definitions:
-                connection.execute(
-                    """
-                    INSERT INTO species(
-                        canonical_key, class_name, common_name, scientific_name,
-                        species_code, ebird_code, model_class_index, source
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(canonical_key) DO UPDATE SET
-                        class_name = excluded.class_name,
-                        common_name = excluded.common_name,
-                        scientific_name = excluded.scientific_name,
-                        species_code = excluded.species_code,
-                        ebird_code = excluded.ebird_code,
-                        model_class_index = excluded.model_class_index,
-                        source = excluded.source
-                    """,
+            connection.executemany(
+                """
+                INSERT INTO species(
+                    canonical_key, class_name, common_name, scientific_name,
+                    species_code, ebird_code, model_class_index, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(canonical_key) DO UPDATE SET
+                    class_name = excluded.class_name,
+                    common_name = excluded.common_name,
+                    scientific_name = excluded.scientific_name,
+                    species_code = excluded.species_code,
+                    ebird_code = excluded.ebird_code,
+                    model_class_index = excluded.model_class_index,
+                    source = excluded.source
+                """,
+                (
                     (
-                        definition.canonical_key,
-                        definition.class_name,
-                        definition.common_name,
-                        definition.scientific_name,
-                        definition.species_code,
-                        definition.ebird_code,
-                        definition.model_class_index,
-                        definition.source.value,
-                    ),
-                )
-                row = connection.execute(
-                    "SELECT id FROM species WHERE canonical_key = ?",
-                    (definition.canonical_key,),
-                ).fetchone()
-                if row is None:
-                    raise RuntimeError("Could not read the saved species.")
-                species_ids.append(row["id"])
-
+                        item.canonical_key,
+                        item.class_name,
+                        item.common_name,
+                        item.scientific_name,
+                        item.species_code,
+                        item.ebird_code,
+                        item.model_class_index,
+                        item.source.value,
+                    )
+                    for item in definitions
+                ),
+            )
             connection.execute("DELETE FROM project_species WHERE project_id = 1")
             connection.executemany(
-                "INSERT INTO project_species(project_id, species_id) VALUES (1, ?)",
-                ((species_id,) for species_id in species_ids),
+                """INSERT INTO project_species(project_id, species_id)
+                   SELECT 1, id FROM species WHERE canonical_key = ?""",
+                ((item.canonical_key,) for item in definitions),
             )
+
+    def has_project_species(self) -> bool:
+        """Avoid materializing the entire catalog for navigation checks."""
+        connection = connect(self.database_path, readonly=True)
+        try:
+            return (
+                connection.execute(
+                    "SELECT 1 FROM project_species WHERE project_id = 1 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+        finally:
+            connection.close()
 
     def list_project_species(self) -> List[Species]:
         connection = connect(self.database_path, readonly=True)

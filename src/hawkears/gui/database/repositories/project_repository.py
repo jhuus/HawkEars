@@ -36,6 +36,14 @@ def scoped_settings(
     return result
 
 
+def _scope_locked(connection: sqlite3.Connection) -> bool:
+    return bool(
+        connection.execute(
+            "SELECT EXISTS(SELECT 1 FROM analysis_run) OR EXISTS(SELECT 1 FROM detection)"
+        ).fetchone()[0]
+    )
+
+
 class ProjectRepository:
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
@@ -133,15 +141,20 @@ class ProjectRepository:
             )
         return self.get()
 
+    def scope_locked(self) -> bool:
+        connection = connect(self.database_path, readonly=True)
+        try:
+            return _scope_locked(connection)
+        finally:
+            connection.close()
+
     def set_scope(self, scope: str) -> Project:
         """Change catalogs before analysis, clearing the previous catalog selection."""
         validate_scope(scope)
         with transaction(self.database_path) as connection:
             settings = stored_settings(connection)
             if settings["scope"] != scope:
-                if connection.execute(
-                    "SELECT EXISTS(SELECT 1 FROM analysis_run) OR EXISTS(SELECT 1 FROM detection)"
-                ).fetchone()[0]:
+                if _scope_locked(connection):
                     raise ValueError(
                         "Cannot change scope while the project has runs or detections."
                     )

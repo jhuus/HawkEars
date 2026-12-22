@@ -187,7 +187,7 @@ QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled {
 QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border-color: #4f1612;
 }
-QTableWidget {
+QTableWidget, QTableView#speciesTable {
     background: white;
     border: 1px solid #e5dcd4;
     border-radius: 8px;

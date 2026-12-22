@@ -330,6 +330,8 @@ class WelcomePage(QWidget):
 
 
 class ProjectPage(QWidget):
+    analysis_scope_changed = Signal(str)
+    new_scope_project_requested = Signal()
     recording_scope_changed = Signal(object, bool)
     edit_species_requested = Signal()
     help_requested = Signal(str)
@@ -347,6 +349,27 @@ class ProjectPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(page)
 
+        scope_card, scope_layout = card_layout()
+        row = QHBoxLayout()
+        row.addWidget(section_title(self.tr("Analysis scope")))
+        self.analysis_scope = QComboBox()
+        self.analysis_scope.addItem(self.tr("Canada / Northern USA"), "canada")
+        self.analysis_scope.addItem(self.tr("Global"), "global")
+        self.analysis_scope.currentIndexChanged.connect(
+            lambda: self.analysis_scope_changed.emit(self.analysis_scope.currentData())
+        )
+        row.addWidget(self.analysis_scope)
+        self.scope_description = QLabel()
+        self.scope_description.setWordWrap(True)
+        self.scope_description.setObjectName("muted")
+        row.addWidget(self.scope_description, 1)
+        self.new_scope_project = QPushButton()
+        self.new_scope_project.clicked.connect(self.new_scope_project_requested)
+        row.addWidget(self.new_scope_project)
+        scope_layout.addLayout(row)
+        outer.addWidget(scope_card)
+        self.configure_scope("canada", locked=False)
+
         content = QHBoxLayout()
         species_card, species_layout = card_layout()
         self.species_heading = section_title(self.tr("Target species"))
@@ -355,12 +378,14 @@ class ProjectPage(QWidget):
             QLabel(self.tr("Species used to focus analysis and review."))
         )
         self.species_list = QLabel("")
+        self.species_list.setWordWrap(True)
+        self.species_list.setTextFormat(Qt.TextFormat.PlainText)
         species_layout.addWidget(self.species_list)
         species_layout.addStretch()
         self.edit_species_button = QPushButton(self.tr("Edit species…"))
         self.edit_species_button.clicked.connect(self.edit_species_requested)
         species_layout.addWidget(self.edit_species_button)
-        content.addWidget(species_card, 1)
+        content.addWidget(species_card, 2)
 
         recordings_card, recordings_layout = card_layout()
         recordings_layout.addWidget(section_title(self.tr("Recording directory")))
@@ -409,6 +434,33 @@ class ProjectPage(QWidget):
 
         self._directory: Path | None = None
         self._browse_root = Path.cwd()
+
+    def configure_scope(self, scope: str, *, locked: bool) -> None:
+        self.analysis_scope.blockSignals(True)
+        self.analysis_scope.setCurrentIndex(self.analysis_scope.findData(scope))
+        self.analysis_scope.blockSignals(False)
+        self.analysis_scope.setEnabled(not locked)
+        self.new_scope_project.setVisible(locked)
+        self.new_scope_project.setText(
+            self.tr("New global project…")
+            if scope == "canada"
+            else self.tr("New Canadian project…")
+        )
+        self.scope_description.setText(
+            self.tr(
+                "Saved runs or detections lock this scope. A new project can reuse the recording directory."
+            )
+            if locked
+            else (
+                self.tr(
+                    "Regional species, occurrence filtering and Canadian heuristics."
+                )
+                if scope == "canada"
+                else self.tr(
+                    "Worldwide BirdNET catalog. Coverage depends on the models. Regional filtering is unavailable."
+                )
+            )
+        )
 
     def configure_species_summary(
         self, species_names: list[str], *, selection_enabled: bool
@@ -3723,6 +3775,8 @@ class MainWindow(QMainWindow):
         self.review_page.bounds_requested.connect(self._apply_detection_bounds)
         self.review_page.previous_requested.connect(self._open_previous_review)
         self.review_page.next_requested.connect(self._next_without_saving)
+        self.project_page.analysis_scope_changed.connect(self._change_scope)
+        self.project_page.new_scope_project_requested.connect(self._new_scope_project)
         self.project_page.recording_scope_changed.connect(self._save_recording_scope)
         self.project_page.edit_species_requested.connect(self._edit_species)
         self.analysis_page.settings_changed.connect(self._save_analysis_settings)
@@ -3958,7 +4012,14 @@ class MainWindow(QMainWindow):
                 self.tr("Project"),
                 self.tr(
                     "<h2>Define the project scope</h2>"
+                    "<p>Canada / Northern USA uses regional filters. Global uses the worldwide "
+                    "BirdNET catalog. Changing scope clears targets and location settings. "
+                    "After a run, create another project to reuse the same recordings in a different scope.</p>"
                     "<h3>Target species</h3>"
+                    "<p>Search by common or scientific name, species code, eBird code or BirdNET ID. "
+                    "Preview model coverage here and choose the actual models on Analyze. "
+                    "Select supported adds only supported species matching the current filters. "
+                    "Clearing visible rows preserves hidden selections.</p>"
                     "<p>Select the species HawkEars should include in analysis results. "
                     "The selection is saved with each analysis run, so changing it later "
                     "does not alter earlier runs.</p>"
@@ -4164,6 +4225,19 @@ class MainWindow(QMainWindow):
         )
 
     def _create_project(self) -> None:
+        self._new_project("canada")
+
+    def _new_scope_project(self) -> None:
+        if self._database is None:
+            return
+        project = self._database.project.get()
+        scope = "global" if project.scope == "canada" else "canada"
+        directory = project.resolved_recording_directory(self._database.path)
+        self._new_project(scope, directory=directory, recurse=project.recurse)
+
+    def _new_project(
+        self, scope: str, *, directory: Path | None = None, recurse: bool = False
+    ) -> None:
         if self._project_task_running():
             self._show_project_busy_message()
             return
@@ -4179,8 +4253,28 @@ class MainWindow(QMainWindow):
             if not project_path.suffix:
                 project_path = project_path.with_suffix(".hawkears")
             try:
-                database = ProjectDatabase.create(project_path, project_path.stem)
-            except (FileExistsError, OSError, MigrationError, ValueError) as error:
+                if not self._catalogs.for_scope(scope):
+                    raise ValueError(
+                        self.tr("The requested species catalog is unavailable.")
+                    )
+                if directory is not None and not directory.is_dir():
+                    raise ValueError(
+                        self.tr(
+                            "The recording directory is unavailable. Choose a valid directory first."
+                        )
+                    )
+                database = ProjectDatabase.create(
+                    project_path, project_path.stem, scope=scope
+                )
+                if directory is not None:
+                    database.project.set_recording_scope(directory, recurse=recurse)
+            except (
+                FileExistsError,
+                OSError,
+                MigrationError,
+                ValueError,
+                sqlite3.DatabaseError,
+            ) as error:
                 QMessageBox.critical(
                     self, self.tr("Could not create project"), str(error)
                 )
@@ -4271,10 +4365,13 @@ class MainWindow(QMainWindow):
         assert self._database is not None
         project = self._database.project.get()
         recording_directory = project.resolved_recording_directory(self._database.path)
+        self.project_page.configure_scope(
+            project.scope, locked=self._database.project.scope_locked()
+        )
         analysis_ready = (
             recording_directory is not None
             and recording_directory.is_dir()
-            and bool(self._database.species.list_project_species())
+            and self._database.species.has_project_species()
         )
         has_completed_run = any(
             run.status == "completed" or run.detection_count > 0
@@ -4353,6 +4450,50 @@ class MainWindow(QMainWindow):
         )
         self.analysis_page.configure_runs(self._database.analysis.list_runs())
         self._update_navigation()
+
+    def _change_scope(self, scope: str) -> None:
+        database = self._database
+        if database is None:
+            return
+        project = database.project.get()
+        self.project_page.configure_scope(
+            project.scope, locked=database.project.scope_locked()
+        )
+        if project.scope == scope:
+            return
+        if self._project_task_running():
+            self._show_project_busy_message()
+            return
+        location = analysis_settings(project.analysis_settings_json).get("location")
+        if database.species.has_project_species() or (
+            isinstance(location, dict) and location.get("mode") != "none"
+        ):
+            if (
+                QMessageBox.question(
+                    self,
+                    self.tr("Change analysis scope"),
+                    self.tr(
+                        "Changing scope clears the current species selection and location settings. The recording directory will be kept. Continue?"
+                    ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                != QMessageBox.StandardButton.Yes
+            ):
+                return
+        try:
+            catalog = self._catalogs.for_scope(scope)
+            if not catalog:
+                raise ValueError(
+                    self.tr("The requested species catalog is unavailable.")
+                )
+            database.project.set_scope(scope)
+        except (ValueError, OSError, sqlite3.DatabaseError) as error:
+            QMessageBox.critical(
+                self, self.tr("Could not change analysis scope"), str(error)
+            )
+            return
+        self._activate_project(project.name, database=database)
 
     def _save_recording_scope(self, directory: Path | None, recurse: bool) -> None:
         if self._database is None:
@@ -4436,6 +4577,7 @@ class MainWindow(QMainWindow):
         thread.finished.connect(self._analysis_thread_finished)
         self._analysis_thread = thread
         self._analysis_runner = runner
+        self.project_page.analysis_scope.setEnabled(False)
         thread.start()
 
     def _analysis_completed(self, run_id: int, detection_count: int) -> None:
@@ -4475,6 +4617,7 @@ class MainWindow(QMainWindow):
         thread.finished.connect(self._analysis_thread_finished)
         self._analysis_thread = thread
         self._analysis_runner = runner
+        self.project_page.analysis_scope.setEnabled(False)
         thread.start()
 
     def _import_completed(
@@ -4525,6 +4668,10 @@ class MainWindow(QMainWindow):
         self._analysis_thread = None
         self._analysis_runner = None
         self._temperature_panel.end_analysis()
+        if self._database is not None:
+            self.project_page.configure_scope(
+                self._database.project.get().scope, locked=self._database.project.scope_locked()
+            )
 
     def _remove_unsupported(self, unsupported: tuple[Species, ...]) -> None:
         if self._database is None or self.analysis_page.is_running:
@@ -4559,17 +4706,30 @@ class MainWindow(QMainWindow):
             for species in self._database.species.list_project_species()
             if species.canonical_key is not None
         }
-        dialog = SpeciesDialog(self._class_catalog, selected_keys, self)
-        if dialog.exec():
-            try:
+        modes = self.analysis_page.model_mode
+        dialog = SpeciesDialog(
+            self._class_catalog,
+            selected_keys,
+            self,
+            data_root=self._application_paths.data_root,
+            settings=self.analysis_page.current_settings(),
+            modes=[
+                (modes.itemText(i), modes.itemData(i)) for i in range(modes.count())
+            ],
+            openvino=self.analysis_page._uses_cpu_openvino,
+        )
+        try:
+            if dialog.exec():
                 self._database.species.set_project_species_from_catalog(
                     dialog.selected_definitions()
                 )
-            except sqlite3.DatabaseError as error:
-                QMessageBox.critical(
-                    self, self.tr("Could not update target species"), str(error)
-                )
-            self._load_recording_scope()
+                self._load_recording_scope()
+        except (ValueError, sqlite3.DatabaseError) as error:
+            QMessageBox.critical(
+                self, self.tr("Could not update target species"), str(error)
+            )
+        finally:
+            dialog.deleteLater()
 
     def _close_project(self) -> None:
         if self._analysis_thread is not None or self._export_thread is not None:
@@ -4830,7 +4990,8 @@ class MainWindow(QMainWindow):
         self._clear_review()
         self._load_results()
         self.reports_page.configure_runs(runs)
-        self.analysis_page.configure_runs(self._database.analysis.list_runs())
+        self.analysis_page.configure_runs(runs)
+        self._update_navigation()
 
     @Slot(str)
     def _analysis_run_delete_failed(self, message: str) -> None:

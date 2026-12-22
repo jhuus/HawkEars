@@ -138,6 +138,7 @@ def check_models(
     species: Sequence[Species],
     *,
     openvino: bool,
+    preview: bool = False,
 ) -> ModelCheck:
     """Run on a worker thread. Model checks can read large files and import PyTorch."""
     scope = validate_scope(settings.get("scope", "canada"))
@@ -153,20 +154,27 @@ def check_models(
         birdcode = (
             catalog.mapping("birdcode") if catalog else regional_birdcode_mapping(cfg)
         )
-        if not _birdcode_available(
-            Path(cfg.hawkears.birdcode_checkpoint), birdcode, scope
-        ):
-            missing.add("birdcode")
-        runtime_error = birdcode_runtime_error(scope)
+        if not preview:
+            if not _birdcode_available(
+                Path(cfg.hawkears.birdcode_checkpoint), birdcode, scope
+            ):
+                missing.add("birdcode")
+            runtime_error = birdcode_runtime_error(scope)
     if "birdnet" in families:
         mapping = (
             catalog.birdnet_mapping() if catalog else regional_birdnet_mapping(cfg)
         )
-        try:
-            birdnet_codes = set(prepare_birdnet(cfg, mapping)[3])
-        except (InferenceError, ValueError) as exc:
-            missing.add("birdnet")
-            errors.append(str(exc))
+        if preview:
+            # The picker can preview optional models before the user installs them.
+            birdnet_codes = {
+                code for code, entry in mapping["classes"].items() if entry["enabled"]
+            }
+        else:
+            try:
+                birdnet_codes = set(prepare_birdnet(cfg, mapping)[3])
+            except (InferenceError, ValueError) as exc:
+                missing.add("birdnet")
+                errors.append(str(exc))
     rows = None
     if "hawkears" in families:
         rows = _checkpoint_rows(

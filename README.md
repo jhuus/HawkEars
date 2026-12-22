@@ -157,10 +157,13 @@ You can launch the GUI from the command-line on Windows, macOS or Linux as follo
 hawkears gui
 ```
 
+On **Project**, select **Canada / Northern USA** or **Global** and choose
+target species. Preview coverage in **Edit species**. Global projects use the
+worldwide BirdNET catalog without Canadian occurrence filtering or heuristics.
+
 On **Analyze**, choose a model or combination under **Models**. The selection
 is saved with the project and each run. Choose **Install BirdNET** or
-**Install BirdCODE** when the selected model files are missing. These models
-use the Canada/Northern USA analysis scope.
+**Install BirdCODE** when the selected model files are missing.
 
 BirdCODE also needs the patched Python runtime. For a Python installation,
 run `hawkears init --models birdcode --dest <data-directory>` in the same

@@ -29,9 +29,16 @@ A HawkEars project is stored in a `.hawkears` file. The project contains setting
 
 Create or open a project from the Welcome page, File menu or project menu in the sidebar. On the Project page:
 
+* Choose **Canada / Northern USA** (the default) or **Global** under **Analysis scope**. Global uses the worldwide BirdNET catalog and disables regional occurrence filtering and Canadian heuristics.
 * Select the target species. These are the species that HawkEars will include in its analysis results.
 * Select the directory containing the recordings.
 * Enable recursion if recordings in subdirectories should also be analyzed.
+
+Changing scope clears the species selection and location settings. The recording directory and subdirectory setting stay in place. Once the project contains runs or detections, the scope is locked. Use the adjacent new-project button to start in the other scope with the same recording directory.
+
+**Edit species** lets you search by common or scientific name, species code, eBird code or global BirdNET ID. Complete codes take precedence over partial matches. Use **Birds only**, **Selected only** and the coverage filter together to narrow the list. **Select visible**, **Select supported** and **Clear visible** apply to the filtered rows and preserve hidden selections. Preview coverage for any model combination, including optional models before installation. Choose the models to run on **Analyze**.
+
+**Import species list** accepts one identifier per line in a text file or a CSV. The picker checks columns in this order, using the first nonempty value per row. It accepts `birdnet_id`, `species_code`, `ebird_code`, `scientific_name`, `common_name`. The `birdnet_id` column also accepts the catalog header `BirdNETID` and numeric IDs such as `2922` for `BN-2922`. Review unmatched or ambiguous entries before adding matches to your current selection. Click **Save** to apply the selection to the project.
 
 Each analysis run stores a snapshot of its settings and target species, so you can change project settings and run another analysis without overwriting earlier results.
 
