@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "hawkears"
 dynamic = ["version"]
-description = 'Bioacoustic classifier for Canada and the northern United States.'
+description = 'Bioacoustic analysis and review with regional and global species catalogs.'
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -78,7 +78,7 @@ format = "black src tests"
 lint = "ruff check src tests"
 typecheck = "mypy src tests"
 check = "black --check src tests && ruff check src tests && mypy src tests"
-translations = "pyside6-lupdate -extensions py src/hawkears/gui/app.py src/hawkears/gui/ui -ts {args:src/hawkears/gui/translations/hawkears.ts}"
+translations = "pyside6-lupdate -extensions py src/hawkears/gui -ts {args:src/hawkears/gui/translations/hawkears.ts}"
 translations-compile = "pyside6-lrelease src/hawkears/gui/translations/*.ts"
 
 [tool.hatch.build]

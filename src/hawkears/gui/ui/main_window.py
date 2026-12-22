@@ -731,6 +731,16 @@ class AnalysisPage(QWidget):
         self.scope_summary = QLabel()
         self.scope_summary.setWordWrap(True)
         run.addWidget(self.scope_summary)
+        self.global_notice = QLabel(
+            self.tr(
+                "Global scope uses the worldwide catalog without regional occurrence "
+                "filtering or Canadian heuristics."
+            )
+        )
+        self.global_notice.setObjectName("muted")
+        self.global_notice.setWordWrap(True)
+        self.global_notice.hide()
+        run.addWidget(self.global_notice)
         run.addWidget(self.coverage)
         details = QLabel(
             self.tr(
@@ -871,6 +881,7 @@ class AnalysisPage(QWidget):
         minimum = settings.get("min_label_length", defaults.get("min_label_length"))
         self.min_label_length.setValue(float(minimum) if minimum is not None else 0)
         regional = self._analysis_scope == "canada"
+        self.global_notice.setVisible(not regional)
         self.location_heading.setVisible(regional)
         self.location_button.setVisible(regional)
         self.location_summary.setVisible(regional)
@@ -4083,7 +4094,8 @@ class MainWindow(QMainWindow):
                     "from the project selection. Previous runs keep their original targets.</p>"
                     "<p>Use the install buttons for missing model files. "
                     "<b>View details</b> explains setup issues, including the separate "
-                    "BirdCODE runtime. Resume checks the saved models and species.</p>"
+                    "BirdCODE runtime. Global BirdCODE requires the full 9,422-label "
+                    "checkpoint. Resume checks the saved models and species.</p>"
                     "<p><b>Minimum score</b> excludes lower-confidence detections.</p>"
                     "<p><b>HawkEars models</b> selects 1 to 4 models for the HawkEars ensemble. Using more "
                     "models improves accuracy, but takes longer and uses more memory.</p>"
@@ -4095,9 +4107,10 @@ class MainWindow(QMainWindow):
                     "a minimum length to omit shorter detections, or a maximum length to "
                     "split longer detections into multiple labels.</p>"
                     "<h3>Location and date</h3>"
-                    "<p>Location information can apply geographic occurrence filtering and "
-                    "location-specific heuristics. It may be supplied for the whole project "
-                    "or per recording in a CSV file.</p>"
+                    "<p>Canada / Northern USA supports geographic occurrence filtering and "
+                    "location-specific heuristics. Set a location for the whole project "
+                    "or per recording in a CSV file. Global runs skip regional filters and "
+                    "Canadian heuristics.</p>"
                     "<h3>Runs, cancellation, and resuming</h3>"
                     "<p>A new run preserves its settings and results. Cancellation is "
                     "cooperative: active recordings finish and are saved, but no more are "
@@ -4109,7 +4122,8 @@ class MainWindow(QMainWindow):
                     "audio duration by inference time and excludes time between attempts.</p>"
                     "<p><b>Import analysis results</b> loads compatible Audacity or CSV "
                     "output produced by the HawkEars command-line interface or exported "
-                    "in the Results tab.</p>"
+                    "from Reports. Imports keep only selected targets. Include corrected "
+                    "and manually added species in your selection before reimporting labels.</p>"
                 ),
             ),
             "results": (

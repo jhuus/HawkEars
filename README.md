@@ -19,7 +19,7 @@
 - [User Feedback](#user-feedback)
 
 ## Introduction
-HawkEars is a desktop application for detecting bird and amphibian sounds in audio recordings and reviewing the results. Its trained models recognize 381 bird and 15 amphibian species found in Canada and the northern United States. See the [complete class list](install/canada/data/classes.csv) for supported species.
+HawkEars detects animal sounds in audio recordings and helps you review the results. The [Canada / Northern USA catalog](install/canada/data/classes.csv) offers 431 targets across birds, amphibians and mammals. Global scope uses 11,560 BirdNET classes. The models you select determine which targets are supported.
 
 The graphical interface provides a complete, project-based analysis workflow: select recordings and target species, run analysis, explore detections, and review them with spectrograms and audio playback. For larger datasets, saved review queues let you focus on a reproducible subset of detections. You can correct identifications and detection bounds, add notes, and export summary reports or audio labels. Projects retain analysis settings, results and review history so you can return to your work later.
 
@@ -47,7 +47,7 @@ doi = {https://doi.org/10.1016/j.ecoinf.2025.103122},
 
 This repository contains HawkEars 2.0 and later versions. Because version 2.0 was a complete rewrite, using all new code based on [BriteKit](https://github.com/jhuus/BriteKit/), we used a new GitHub repository. HawkEars 1.0, which is described in the paper referenced above, is still available [here](https://github.com/jhuus/HawkEars1/).
 
-If you use BirdCODE-only or combined mode, also cite Fine, A., Hoffman, B., et al. (2026), [*BirdCODE: Detecting bird communication at scale*](https://doi.org/10.64898/2026.07.31.742086), bioRxiv. HawkEars uses a regional version of [Earth Species Project’s BirdCODE model](https://huggingface.co/EarthSpeciesProject/sed-birdcode).
+If you use BirdCODE-only or combined mode, also cite Fine, A., Hoffman, B., et al. (2026), [*BirdCODE: Detecting bird communication at scale*](https://doi.org/10.64898/2026.07.31.742086), bioRxiv. HawkEars supports both the regional and full versions of [Earth Species Project’s BirdCODE model](https://huggingface.co/EarthSpeciesProject/sed-birdcode).
 
 ## License
 HawkEars is distributed under the terms of the [MIT](https://spdx.org/licenses/MIT.html) license.
@@ -58,7 +58,7 @@ BirdCODE attribution and full license texts are provided in the [third-party not
 
 HawkEars can use a [CUDA-compatible NVIDIA GPU](https://developer.nvidia.com/cuda/gpus) with a CUDA-enabled PyTorch installation, or Apple Metal acceleration on Apple silicon Macs such as those with M3 or M4 chips. For CPU-based inference in a pip installation, you can install OpenVINO with `pip install openvino` to improve performance.
 
-To install the GUI on Windows, run [this installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe). Launch HawkEars using its shortcut; the first launch will ask where to store model data and download the required resources. See the [GUI guide](GUI.md) for the project workflow. Note that the Windows installer does not install the CLI or API - just the GUI.
+The [Windows 2.3 installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe) predates the global GUI. For the new workflow, use a build from this revision. The 2.3 shortcut opens a setup dialog on first launch to choose where to download model data. See the [GUI guide](GUI.md) for the project workflow. Note that the Windows installer does not install the CLI or API - just the GUI.
 
 For a pip installation on Windows, macOS or Linux, use a [virtual environment](https://docs.python.org/3/library/venv.html) with Python 3.11 or newer. For BirdCODE, use Python 3.12 and follow the [BirdCODE installation instructions](#installing-birdcode-for-the-cli). For a standard installation including the CLI, GUI and API, run:
 
@@ -157,6 +157,11 @@ You can launch the GUI from the command-line on Windows, macOS or Linux as follo
 hawkears gui
 ```
 
+Back up older projects before opening them. The GUI upgrades the project file
+in place and keeps existing projects in Canada / Northern USA scope.
+Full Canadian coverage requires HawkEars 2.4 checkpoints. The default model
+download still supplies 2.3. Check target coverage before starting a run.
+
 On **Project**, select **Canada / Northern USA** or **Global** and choose
 target species. Preview coverage in **Edit species**. Global projects use the
 worldwide BirdNET catalog without Canadian occurrence filtering or heuristics.
@@ -169,6 +174,20 @@ BirdCODE also needs the patched Python runtime. For a Python installation,
 run `hawkears init --models birdcode --dest <data-directory>` in the same
 environment used to launch the GUI. A standalone executable needs a build
 that includes the BirdCODE runtime.
+
+### Verifying a GUI release
+
+Install the wheel in an environment with the patched BirdCODE runtime.
+Use a separate data directory with HawkEars 2.4, BirdNET, full BirdCODE
+and the default ensemble weights. From outside the checkout, run
+
+```bash
+python /path/to/HawkEars/tools/verify_gui_release.py <data-directory>
+```
+
+This checks target coverage for all seven model combinations in each scope,
+analyzes the bundled Common Yellowthroat sample in temporary projects and
+reopens each project to verify the detections. It downloads no models.
 
 ## Generating Teacher Targets
 

@@ -19,11 +19,13 @@
 
 The HawkEars GUI provides a project-based workflow for analyzing recordings, reviewing detections, and exporting reports and labels.
 
-If you used the [Windows installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe), launch the GUI by double-clicking the shortcut. In this case the first launch will ask where HawkEars data should be installed, and will download the model checkpoints and other resources. If you installed HawkEars using `pip install hawkears`, once you have run `hawkears init` you can launch the GUI by typing `hawkears gui`. In this case, model checkpoints and other resources are downloaded by the `hawkears init` command.
+This guide describes the current source build. The [Windows 2.3 installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe) predates the global GUI. For a Python installation, run `hawkears init` to set up a new data directory and `hawkears gui` to launch. Full coverage of the 431 Canadian targets requires HawkEars 2.4 checkpoints. The default HawkEars download still supplies 2.3.
+
+**Back up older projects before opening them.** HawkEars upgrades the file in place. Projects created before scope selection retain Canada / Northern USA scope. Keep the backup if you need to return to an earlier release.
 
 A HawkEars project is stored in a `.hawkears` file. The project contains settings, analysis runs, detections, review queues and review history. It does not contain copies of the audio recordings, so do not move or delete the recordings after adding their directory to a project.
 
-![](images/GUI-WelcomePage.png)
+![Opening or creating a project](images/GUI-WelcomePage.png)
 
 ## Projects
 
@@ -38,11 +40,15 @@ Changing scope clears the species selection and location settings. The recording
 
 **Edit species** lets you search by common or scientific name, species code, eBird code or global BirdNET ID. Complete codes take precedence over partial matches. Use **Birds only**, **Selected only** and the coverage filter together to narrow the list. **Select visible**, **Select supported** and **Clear visible** apply to the filtered rows and preserve hidden selections. Preview coverage for any model combination, including optional models before installation. Choose the models to run on **Analyze**.
 
+For a first global survey, choose **Global**, open **Edit species**, preview **BirdNET** and enable **Birds only**. Click **Select supported** and **Save**. Choose the recordings directory, then select **BirdNET** on **Analyze**. To include non-bird classes, clear **Birds only** before selecting targets.
+
+![Filtering the worldwide catalog and previewing coverage](images/GUI-SpeciesDialog.png)
+
 **Import species list** accepts one identifier per line in a text file or a CSV. The picker checks columns in this order, using the first nonempty value per row. It accepts `birdnet_id`, `species_code`, `ebird_code`, `scientific_name`, `common_name`. The `birdnet_id` column also accepts the catalog header `BirdNETID` and numeric IDs such as `2922` for `BN-2922`. Review unmatched or ambiguous entries before adding matches to your current selection. Click **Save** to apply the selection to the project.
 
 Each analysis run stores a snapshot of its settings and target species, so you can change project settings and run another analysis without overwriting earlier results.
 
-![](images/GUI-ProjectPage.png)
+![Global project settings](images/GUI-ProjectPage.png)
 
 ## Analyzing Recordings
 
@@ -61,7 +67,9 @@ Before a new run, HawkEars checks the installed models against your target speci
 
 Use **Install BirdNET** or **Install BirdCODE** for missing model files. BirdCODE also requires its patched Python runtime. Choose **View details** for setup instructions and **Check again** after a repair. You can still import results while a model is unavailable.
 
-Location and date information enables geographic occurrence filtering and location-specific heuristics. You can provide one location for all recordings using coordinates or an eBird region, or use a CSV file with per-recording values. The CSV file must include `filename`, `latitude`, `longitude` and `recording_date` columns.
+Global BirdCODE needs the full 9,422-label checkpoint. A regional checkpoint alone works only in Canada / Northern USA scope. Install the full model before resuming a global BirdCODE run.
+
+In Canada / Northern USA scope, location and date information enables geographic occurrence filtering and location-specific heuristics. You can provide one location for all recordings using coordinates or an eBird region, or use a CSV file with per-recording values. The CSV file must include `filename`, `latitude`, `longitude` and `recording_date` columns.
 
 If you click **Cancel** during an analysis run, recordings already in progress will finish and their detections will be saved, but no additional recordings will be started.
 
@@ -87,9 +95,9 @@ HawkEars starts and can be set for the current application session.
 
 You can also import Audacity or CSV output created by the HawkEars command-line interface using **Import analysis results**. Imports keep only selected project targets. Before reimporting corrections or manual annotations, include those species in the target selection. Global imports accept eBird codes, BirdNET IDs, scientific names and common names. If a name matches several classes, use a unique code or the full name with its bracketed BirdNET ID.
 
-![](images/GUI-AnalyzePage.png)
+![Analysis settings for global scope](images/GUI-AnalyzePage.png)
 
-The location dialog is shown when you click **Configure location**:
+In Canada / Northern USA projects, click **Configure location** to choose a region, coordinates or a file list.
 
 <p align="left">
   <img src="images/GUI-LocationDialog-eBird.png" width="500">
@@ -97,11 +105,13 @@ The location dialog is shown when you click **Configure location**:
   <img src="images/GUI-LocationDialog-FileList.png" width="500">
 </p>
 
+After an interruption, reopen the project and choose the incomplete run under **Previous runs**. Resume uses the saved models, targets and inference settings. Completed recordings are skipped. You can adjust the worker count before resuming.
+
 **Manage runs** shows each run’s scope, model combination and saved settings. You can also rename or delete a run.
 
 **Previous runs** shows initialization time, inference time and processing speed for measured runs. Speed divides the duration of processed audio by inference time. A speed of 10× means one minute of inference processed ten minutes of audio. Resuming adds the new measurements to the earlier totals. Elapsed time includes the gap between attempts, while inference time excludes it. Older projects retain their history and show timing only for recordings measured after the upgrade.
 
-![](images/GUI-ManageAnalysisRuns.png)
+![Saved runs and processing times](images/GUI-ManageAnalysisRuns.png)
 
 ## Results
 
@@ -111,13 +121,13 @@ Click **Review displayed results** to review matches across all pages. Review be
 
 For a small analysis you may review all detections directly. For a large analysis, create a review queue to select a smaller, reproducible subset.
 
-![](images/GUI-ResultsPage.png)
+![Filtering detections](images/GUI-ResultsPage.png)
 
 ## Review Queues
 
 A review queue samples detections for one species from one analysis run. Queue membership and its original sampling order are saved in the project, so a review can be stopped and resumed later.
 
-![](images/GUI-ReviewQueueDialog.png)
+![Creating a review queue](images/GUI-ReviewQueueDialog.png)
 
 ### Common Sampling Parameters
 
@@ -192,7 +202,7 @@ The Review page displays a 10-second spectrogram around the detection. You can:
 
 Edits create a new detection revision. The original species and bounds remain available for reporting and export.
 
-![](images/GUI-ReviewPage.png)
+![Reviewing a detection on the spectrogram](images/GUI-ReviewPage.png)
 
 ## Reports and Exports
 
@@ -204,6 +214,6 @@ Global reports include BirdNET IDs alongside public species codes. In global aud
 
 **Export audio labels** creates one Audacity label file or Raven selection table per recording, or a CSV for all recordings. You can export current reviewed results or the original analysis results, choose default codes, alternate codes, common names or scientific names for labels, and control which review states are included. If recordings share a filename stem, exports use relative paths with file extensions to distinguish them. Existing label files are overwritten by default. Clear **Overwrite existing labels** to stop instead when a planned output file already exists.
 
-<p align="left">
-  <img src="images/GUI-ReportsPage.png" width="1450">
-</p>
+![Analysis and review reports](images/GUI-ReportsPage.png)
+
+![Choosing identifiers and review states for exported labels](images/GUI-LabelExportDialog.png)

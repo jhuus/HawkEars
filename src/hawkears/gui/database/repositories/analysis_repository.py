@@ -436,39 +436,33 @@ class AnalysisRepository:
                 )
                 for row in connection.execute(
                     """
+                    WITH completed AS (
+                        SELECT id, recording_id FROM analysis_item
+                        WHERE analysis_run_id = :run AND status = 'completed'
+                    ), totals AS (
+                        SELECT original.species_id,
+                               count(DISTINCT completed.recording_id) AS recordings_detected,
+                               count(*) AS detection_count,
+                               sum(original.end_ms - original.start_ms) AS duration_ms
+                        FROM completed
+                        JOIN detection ON detection.analysis_item_id = completed.id
+                        JOIN detection_revision AS original
+                          ON original.detection_id = detection.id
+                         AND original.revision_number = 1
+                        GROUP BY original.species_id
+                    )
                     SELECT species.common_name AS species_name,
-                           count(DISTINCT CASE
-                               WHEN analysis_item.status = 'completed'
-                               THEN analysis_item.recording_id END
-                           ) AS recordings_analyzed,
-                           count(DISTINCT CASE
-                               WHEN analysis_item.status = 'completed'
-                                AND original.id IS NOT NULL
-                               THEN analysis_item.recording_id END
-                           ) AS recordings_detected,
-                           count(CASE WHEN analysis_item.status = 'completed'
-                               THEN original.id END) AS detection_count,
-                           coalesce(sum(CASE
-                               WHEN analysis_item.status = 'completed'
-                               THEN original.end_ms - original.start_ms
-                               ELSE 0 END), 0) / 1000.0 AS detection_seconds
-                    FROM analysis_run_species
-                    JOIN species
-                      ON species.id = analysis_run_species.species_id
-                    LEFT JOIN analysis_item
-                      ON analysis_item.analysis_run_id =
-                         analysis_run_species.analysis_run_id
-                    LEFT JOIN detection
-                      ON detection.analysis_item_id = analysis_item.id
-                    LEFT JOIN detection_revision AS original
-                      ON original.detection_id = detection.id
-                     AND original.revision_number = 1
-                     AND original.species_id = analysis_run_species.species_id
-                    WHERE analysis_run_species.analysis_run_id = ?
-                    GROUP BY species.id
+                           (SELECT count(*) FROM completed) AS recordings_analyzed,
+                           coalesce(totals.recordings_detected, 0) AS recordings_detected,
+                           coalesce(totals.detection_count, 0) AS detection_count,
+                           coalesce(totals.duration_ms, 0) / 1000.0 AS detection_seconds
+                    FROM analysis_run_species AS target
+                    JOIN species ON species.id = target.species_id
+                    LEFT JOIN totals ON totals.species_id = target.species_id
+                    WHERE target.analysis_run_id = :run
                     ORDER BY species.common_name COLLATE NOCASE
                     """,
-                    (run_id,),
+                    {"run": run_id},
                 )
             ]
         finally:
