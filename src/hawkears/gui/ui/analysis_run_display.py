@@ -5,7 +5,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QCoreApplication
 
-from hawkears.gui.database.records import AnalysisRunSummary
+from hawkears.gui.database.records import AnalysisRunSummary, analysis_settings
 
 
 def run_label(run: AnalysisRunSummary) -> str:
@@ -61,8 +61,9 @@ def run_details(run: AnalysisRunSummary) -> str:
                 run.error_message,
             ]
         )
-    settings = json.loads(run.settings_json)
+    settings = analysis_settings(run.settings_json)
     labels = {
+        "scope": QCoreApplication.translate("AnalysisRunDisplay", "Analysis scope"),
         "min_score": QCoreApplication.translate(
             "AnalysisRunDisplay", "Score threshold"
         ),

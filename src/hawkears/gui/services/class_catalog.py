@@ -2,12 +2,11 @@
 
 import csv
 import logging
-from itertools import chain
 from pathlib import Path
 
-from hawkears.core.package_regions import default_package_region, package_resources
+from hawkears.core.package_regions import regional_catalog_rows
 from hawkears.core.taxonomy import TaxonomyError, load_taxonomy
-from hawkears.gui.database.records import SpeciesDefinition
+from hawkears.gui.database.records import SpeciesDefinition, validate_scope
 
 EXPECTED_COLUMNS = ("Name", "Code", "AltName", "AltCode")
 HIDDEN_CLASSES = {"canine", "insects", "noise", "other", "speech", "squirrel"}
@@ -39,16 +38,11 @@ def load_class_catalog(
         raise
 
     with handle:
-        additions: list[dict[str, str]] = []
-        if include_birdcode:
-            resource = package_resources(default_package_region()).joinpath(
-                "data", "birdcode-class-additions.csv"
-            )
-            if resource.is_file():
-                with resource.open("r", encoding="utf-8-sig", newline="") as stream:
-                    additions = list(csv.DictReader(stream))
         reader = csv.DictReader(handle)
-        if reader.fieldnames != list(EXPECTED_COLUMNS):
+        if tuple(reader.fieldnames or ()) not in (
+            EXPECTED_COLUMNS,
+            (*EXPECTED_COLUMNS, "Dir"),
+        ):
             raise ClassCatalogError(
                 "classes.csv must contain the columns " + ", ".join(EXPECTED_COLUMNS)
             )
@@ -57,9 +51,8 @@ def load_class_catalog(
         seen_names: set[str] = set()
         seen_codes: set[str] = set()
         base_rows = list(reader)
-        base_codes = {row["Code"].strip() for row in base_rows}
-        regional_additions = (row for row in additions if row["Code"] not in base_codes)
-        for model_class_index, row in enumerate(chain(base_rows, regional_additions)):
+        rows = regional_catalog_rows(base_rows) if include_birdcode else base_rows
+        for model_class_index, row in enumerate(rows):
             common_name = row["Name"].strip()
             model_code = row["Code"].strip()
             if not common_name or not model_code:
@@ -106,4 +99,45 @@ def load_class_catalog(
             "Taxonomy override model_code %s was not found in classes.csv",
             model_code,
         )
+    if len(rows) > len(base_rows):
+        definitions.sort(key=lambda item: item.common_name.casefold())
     return definitions
+
+
+def load_global_catalog() -> list[SpeciesDefinition]:
+    """Keep BirdNET identity separate from the preferred public code."""
+    from britekit.core.exceptions import InferenceError
+    from hawkears.core.global_scope import GlobalCatalog
+
+    try:
+        return [
+            SpeciesDefinition(
+                canonical_key=f"birdnet:{birdnet_id}",
+                class_name=name,
+                common_name=name,
+                scientific_name=scientific or None,
+                species_code=code,
+                ebird_code=code if code != birdnet_id else None,
+                model_class_index=index,
+            )
+            for index, (name, birdnet_id, scientific, code) in enumerate(
+                GlobalCatalog.read_rows()
+            )
+        ]
+    except (OSError, KeyError, ValueError, csv.Error, InferenceError) as error:
+        raise ClassCatalogError(
+            f"Could not load the global species catalog: {error}"
+        ) from error
+
+
+class ProjectCatalogs:
+    """Reuse the startup catalog and load global metadata on first use."""
+
+    def __init__(self, canada: list[SpeciesDefinition]) -> None:
+        self._catalogs = {"canada": canada}
+
+    def for_scope(self, scope: str) -> list[SpeciesDefinition]:
+        validate_scope(scope)
+        if scope not in self._catalogs:
+            self._catalogs[scope] = load_global_catalog()
+        return self._catalogs[scope]

@@ -15,6 +15,7 @@ from hawkears.core.package_regions import (
     default_package_region,
     ensemble_weights_resource,
     package_resources,
+    regional_catalog_rows,
 )
 
 _FAMILY_ALIASES = {"he": "hawkears", "bc": "birdcode", "bn": "birdnet"}
@@ -52,16 +53,8 @@ def _local_or_packaged(path, default_filename):
 def regional_class_rows(cfg):
     catalog = _local_or_packaged(cfg.hawkears.class_catalog, "classes.csv")
     with catalog.open("r", encoding="utf-8-sig") as stream:
-        rows = {row["Code"]: row for row in csv.DictReader(stream)}
-    additions = _region_data().joinpath("birdcode-class-additions.csv")
-    if additions.is_file():
-        with additions.open("r", encoding="utf-8-sig") as stream:
-            for row in csv.DictReader(stream):
-                rows.setdefault(row["Code"], row)
-    return [
-        (row["Name"], code, row["AltName"], row["AltCode"])
-        for code, row in rows.items()
-    ]
+        rows = regional_catalog_rows(list(csv.DictReader(stream)))
+    return [(row["Name"], row["Code"], row["AltName"], row["AltCode"]) for row in rows]
 
 
 def regional_birdcode_mapping(cfg):

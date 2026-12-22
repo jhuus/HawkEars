@@ -1,9 +1,11 @@
 """Facade for creating and opening HawkEars project databases."""
 
+import json
 from pathlib import Path
 
 from hawkears.gui.database.connection import transaction
 from hawkears.gui.database.errors import InvalidProjectError
+from hawkears.gui.database.records import validate_scope
 from hawkears.gui.database.repositories import (
     AnalysisRepository,
     DetectionRepository,
@@ -30,9 +32,12 @@ class ProjectDatabase:
         self.detections = DetectionRepository(self.path)
 
     @classmethod
-    def create(cls, path: Path, name: str) -> "ProjectDatabase":
+    def create(
+        cls, path: Path, name: str, *, scope: str = "canada"
+    ) -> "ProjectDatabase":
         """Create a new project file and its initial metadata."""
         resolved = path.expanduser().resolve()
+        settings = json.dumps({"scope": validate_scope(scope)})
         if resolved.exists():
             raise FileExistsError(f"Project already exists: {resolved}")
         if not name.strip():
@@ -42,7 +47,8 @@ class ProjectDatabase:
         try:
             with transaction(resolved) as connection:
                 connection.execute(
-                    "INSERT INTO project(id, name) VALUES (1, ?)", (name.strip(),)
+                    "INSERT INTO project(id, name, analysis_settings_json) VALUES (1, ?, ?)",
+                    (name.strip(), settings),
                 )
         except Exception:
             # A schema without its required project row is never a usable project.

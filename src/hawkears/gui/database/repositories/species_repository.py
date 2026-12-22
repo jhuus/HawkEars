@@ -1,10 +1,21 @@
 """Species catalog and project target persistence."""
 
+import sqlite3
 from pathlib import Path
 from typing import List, Optional, Sequence
 
 from hawkears.gui.database.connection import connect, transaction
 from hawkears.gui.database.records import Species, SpeciesDefinition, SpeciesSource
+from hawkears.gui.database.repositories.project_repository import stored_settings
+
+
+def _check_catalog(
+    connection: sqlite3.Connection, definitions: Sequence[SpeciesDefinition]
+) -> None:
+    scope = stored_settings(connection)["scope"]
+    prefix = "birdnet:" if scope == "global" else "hawkears:"
+    if any(not item.canonical_key.startswith(prefix) for item in definitions):
+        raise ValueError("Species catalog does not match the project scope.")
 
 
 def _species_from_row(row) -> Species:  # type: ignore[no-untyped-def]
@@ -76,6 +87,7 @@ class SpeciesRepository:
     def ensure_catalog_species(self, definition: SpeciesDefinition) -> Species:
         """Upsert one supported class without changing project target species."""
         with transaction(self.database_path) as connection:
+            _check_catalog(connection, [definition])
             connection.execute(
                 """
                 INSERT INTO species(
@@ -123,6 +135,47 @@ class SpeciesRepository:
         finally:
             connection.close()
 
+    def reconcile_catalog_keys(self, definitions: Sequence[SpeciesDefinition]) -> None:
+        """Keep project IDs and references when a model code changes."""
+        keys = {item.canonical_key for item in definitions}
+        by_ebird = {item.ebird_code: item for item in definitions if item.ebird_code}
+        with transaction(self.database_path) as connection:
+            saved = connection.execute(
+                "SELECT id, canonical_key, ebird_code, species_code, scientific_name "
+                "FROM species WHERE source = 'hawkears' AND ebird_code IS NOT NULL"
+            ).fetchall()
+            for row in saved:
+                if row["canonical_key"] in keys:
+                    continue
+                item = by_ebird.get(row["ebird_code"])
+                if item is None or not (
+                    (item.species_code and row["species_code"] == item.species_code)
+                    or (
+                        item.scientific_name
+                        and row["scientific_name"] == item.scientific_name
+                    )
+                ):
+                    continue
+                connection.execute(
+                    """
+                    UPDATE species SET canonical_key = ?, class_name = ?, common_name = ?,
+                        scientific_name = ?, species_code = ?, model_class_index = ?
+                    WHERE id = ? AND NOT EXISTS (
+                        SELECT 1 FROM species WHERE canonical_key = ?
+                    )
+                    """,
+                    (
+                        item.canonical_key,
+                        item.class_name,
+                        item.common_name,
+                        item.scientific_name,
+                        item.species_code,
+                        item.model_class_index,
+                        row["id"],
+                        item.canonical_key,
+                    ),
+                )
+
     def set_project_species(self, species_ids: Sequence[int]) -> None:
         unique_ids = list(dict.fromkeys(species_ids))
         with transaction(self.database_path) as connection:
@@ -137,6 +190,7 @@ class SpeciesRepository:
     ) -> None:
         """Upsert supported classes and make them the project's target species."""
         with transaction(self.database_path) as connection:
+            _check_catalog(connection, definitions)
             species_ids: list[int] = []
             for definition in definitions:
                 connection.execute(

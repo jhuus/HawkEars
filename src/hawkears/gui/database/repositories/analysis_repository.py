@@ -11,9 +11,11 @@ from hawkears.gui.database.connection import transaction
 from hawkears.gui.database.connection import connect
 from hawkears.gui.database.records import (
     AnalysisRunSummary,
+    analysis_settings,
     ResumableAnalysisRun,
     SpeciesProcessingSummary,
 )
+from hawkears.gui.database.repositories.project_repository import scoped_settings
 
 
 class AnalysisRepository:
@@ -33,13 +35,14 @@ class AnalysisRepository:
     ) -> int:
         """Create a pending run with immutable species and recording snapshots."""
         with transaction(self.database_path) as connection:
+            snapshot = scoped_settings(connection, settings)
             cursor = connection.execute(
                 """
                 INSERT INTO analysis_run(
                     name, hawkears_version, model_version, settings_json
                 ) VALUES (?, ?, ?, ?)
                 """,
-                (name, hawkears_version, model_version, json.dumps(settings)),
+                (name, hawkears_version, model_version, json.dumps(snapshot)),
             )
             if cursor.lastrowid is None:
                 raise RuntimeError("SQLite did not return the new analysis run ID.")
@@ -347,8 +350,7 @@ class AnalysisRepository:
             ).fetchone()
             if row is None:
                 raise ValueError(f"Analysis run {run_id} does not exist.")
-            settings = json.loads(row["settings_json"])
-            return settings if isinstance(settings, dict) else {}
+            return analysis_settings(row["settings_json"])
         finally:
             connection.close()
 

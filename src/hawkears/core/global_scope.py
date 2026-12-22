@@ -39,21 +39,30 @@ def full_checkpoint(configured, expected_hash):
 
 class GlobalCatalog:
     def __init__(self):
+        self.rows = list(self.read_rows())
+        self.indices = {row[1]: i for i, row in enumerate(self.rows)}
+        self.hawkears = self.mapping("hawkears")
+
+    @staticmethod
+    def read_rows():
+        """Read the ordered catalog without loading inference mappings."""
         with resource("classes.csv").open("r", encoding="utf-8") as stream:
             catalog = list(csv.DictReader(stream))
         counts = Counter(row["Name"] for row in catalog)
-        self.rows = []
-        self.indices = {}
+        seen = set()
         for i, row in enumerate(catalog):
             code = row["Code"]
-            if int(row["BirdNETIndex"]) != i or code != "BN-" + row["BirdNETID"]:
+            if (
+                int(row["BirdNETIndex"]) != i
+                or code != "BN-" + row["BirdNETID"]
+                or code in seen
+            ):
                 raise InferenceError("Global catalog index or ID mismatch")
-            self.indices[code] = i
+            seen.add(code)
             name = row["Name"]
             if counts[name] > 1:
                 name = f"{name} [{code}]"
-            self.rows.append((name, code, row["AltName"], row["AltCode"] or code))
-        self.hawkears = self.mapping("hawkears")
+            yield name, code, row["AltName"], row["AltCode"] or code
 
     @staticmethod
     def label_config(cfg):

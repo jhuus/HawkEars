@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
 from importlib.resources import files as package_files
 from importlib.resources.abc import Traversable
@@ -138,3 +139,27 @@ def ensemble_weights_resource(region: PackageRegion) -> Traversable:
         / region.name
         / packaged.name
     )
+
+
+def regional_catalog_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Use current model identities for a legacy Canadian catalog."""
+    data = package_resources(default_package_region()).joinpath("data")
+    codes = {row["Code"].strip() for row in rows}
+    legacy = {"Canine", "Squirrel"} <= codes
+    resource = data.joinpath(
+        "classes.csv" if legacy else "birdcode-class-additions.csv"
+    )
+    if not resource.is_file():
+        return rows
+    with resource.open("r", encoding="utf-8-sig") as stream:
+        packaged = list(csv.DictReader(stream))
+    if legacy:
+        # A changed model code can still identify the same eBird species.
+        by_ebird = {row["AltCode"]: row for row in packaged if row["AltCode"]}
+        current = {row["Code"] for row in packaged}
+        rows = [
+            by_ebird.get(row["AltCode"], row) if row["Code"] not in current else row
+            for row in rows
+        ]
+        codes = {row["Code"] for row in rows}
+    return rows + [row for row in packaged if row["Code"] not in codes]

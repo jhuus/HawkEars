@@ -523,3 +523,32 @@ def test_results_filter_and_sort_apply_to_the_entire_run(tmp_path, monkeypatch):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_project_switch_replaces_catalog_and_review_choices(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    canada = ProjectDatabase.create(tmp_path / "local.hawkears", "Local")
+    world = ProjectDatabase.create(tmp_path / "world.hawkears", "World", scope="global")
+    local = SpeciesDefinition(
+        "hawkears:COYE", "Canadian name", "Canadian name", None, "COYE", "comyel", 0
+    )
+    window = MainWindow(class_catalog=[local], application_paths=ApplicationPaths(tmp_path))
+    monkeypatch.setattr(window, "_remember_project", lambda path: None)
+    try:
+        window._activate_project("Local", database=canada)
+        assert window.review_page.correction.count() == 1
+        window._open_project_path(world.path)
+        assert len(window._class_catalog) == 11560
+        assert window.review_page.correction.findText("European Goldfinch") >= 0
+        assert window.review_page.correction.findText("Canadian name") == -1
+        assert window.analysis_page.current_settings()["scope"] == "global"
+        window.analysis_page.threshold.setValue(0.82)
+        assert world.project.get().scope == "global"
+        window._open_project_path(canada.path)
+        assert window._class_catalog == [local]
+        assert window.review_page.correction.count() == 1
+        assert window.review_page.correction.itemText(0) == "Canadian name"
+        assert window.analysis_page.current_settings()["scope"] == "canada"
+    finally:
+        window.close()
+        app.processEvents()

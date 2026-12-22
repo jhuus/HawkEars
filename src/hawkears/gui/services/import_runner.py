@@ -43,6 +43,9 @@ class HawkEarsImportRunner(QObject):
     def run(self) -> None:
         database = ProjectDatabase(self.database_path)
         try:
+            self.settings.setdefault("scope", database.project.get().scope)
+            if self.settings["scope"] == "global":
+                self.settings.pop("location", None)
             paths = [
                 Path(path).resolve()
                 for path in find_recording_paths(

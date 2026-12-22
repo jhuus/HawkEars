@@ -6,7 +6,6 @@ from collections.abc import Callable
 import csv
 import importlib.util
 from pathlib import Path
-import json
 import logging
 import platform
 import sqlite3
@@ -102,6 +101,8 @@ from hawkears.gui.database.records import (
     SpeciesDefinition,
     SpeciesProcessingSummary,
     ValidatedReport,
+    analysis_settings,
+    validate_scope,
 )
 from hawkears.gui.database.result_queries import (
     ResultPage,
@@ -114,7 +115,7 @@ from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
 from hawkears.gui.recording_time import detection_time_of_day
 from hawkears.gui.ui.analysis_run_display import run_counts, run_details, run_label
 from hawkears.gui.diagnostics import diagnostic_directory
-from hawkears.gui.services.class_catalog import catalog_path, load_class_catalog
+from hawkears.gui.services.class_catalog import ProjectCatalogs, catalog_path, load_class_catalog
 from hawkears.gui.services.location_catalog import (
     LocationCatalog,
     LocationCatalogError,
@@ -499,6 +500,7 @@ class AnalysisPage(QWidget):
     def __init__(self, application_paths: ApplicationPaths | None = None) -> None:
         super().__init__()
         paths = application_paths or resolve_application_paths()
+        self._analysis_scope = "canada"
         self._default_settings = analysis_setting_defaults(paths)
         self._data_root = paths.data_root
         self._location_catalog_path = paths.data_directory / "locations.db"
@@ -781,6 +783,7 @@ class AnalysisPage(QWidget):
         project_directory: Path | None = None,
     ) -> None:
         self._loading = True
+        self._analysis_scope = validate_scope(settings.get("scope", "canada"))
         defaults = self._default_settings
         self.threshold.setValue(float(settings.get("min_score", defaults["min_score"])))
         self.models.setValue(int(settings.get("max_models", defaults["max_models"])))
@@ -796,7 +799,10 @@ class AnalysisPage(QWidget):
         self.max_label_length.setValue(float(maximum) if maximum is not None else 0)
         minimum = settings.get("min_label_length", defaults.get("min_label_length"))
         self.min_label_length.setValue(float(minimum) if minimum is not None else 0)
-        location = settings.get("location", {"mode": "none"})
+        regional = self._analysis_scope == "canada"
+        self.location_button.setVisible(regional)
+        self.location_summary.setVisible(regional)
+        location = settings.get("location") if regional else None
         self._location_settings = (
             dict(location) if isinstance(location, dict) else {"mode": "none"}
         )
@@ -850,6 +856,7 @@ class AnalysisPage(QWidget):
         minimum = self.min_label_length.value()
         fixed_length = self.output.currentData() == "fixed"
         return {
+            "scope": self._analysis_scope,
             "min_score": self.threshold.value(),
             "max_models": self.models.value(),
             "model_mode": self.model_mode.currentData(),
@@ -2449,10 +2456,7 @@ class ReviewPage(QWidget):
         self.correction = QComboBox()
         self.correction.setEditable(True)
         self.correction.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self._correction_species_names = sorted(
-            definition.common_name for definition in class_catalog
-        )
-        self.correction.addItems(self._correction_species_names)
+        self.set_class_catalog(class_catalog)
         self.correction.setEnabled(False)
         self.correction.setToolTip(
             self.tr(
@@ -2559,6 +2563,12 @@ class ReviewPage(QWidget):
         self._displayed_species_name: str | None = None
         self._original_species_name: str | None = None
         self._configure_review_keyboard_navigation()
+
+    def set_class_catalog(self, catalog: list[SpeciesDefinition]) -> None:
+        self._correction_species_names = sorted(item.common_name for item in catalog)
+        self.correction.clear()
+        self.correction.addItems(self._correction_species_names)
+        self.correction.setCurrentIndex(-1)
 
     def _configure_review_keyboard_navigation(self) -> None:
         """Configure shortcuts and an efficient review-first tab order."""
@@ -3638,6 +3648,7 @@ class MainWindow(QMainWindow):
                 if path.is_file()
                 else []
             )
+        self._catalogs = ProjectCatalogs(class_catalog)
         self._class_catalog = class_catalog
         self._page_help_dialog: PageHelpDialog | None = None
         self._review_history: list[int] = []
@@ -4193,7 +4204,13 @@ class MainWindow(QMainWindow):
         try:
             database = ProjectDatabase.open(path)
             self._activate_project(database.project.get().name, database=database)
-        except (InvalidProjectError, MigrationError, OSError) as caught:
+        except (
+            InvalidProjectError,
+            MigrationError,
+            OSError,
+            sqlite3.DatabaseError,
+            ValueError,
+        ) as caught:
             error = caught
         finally:
             QApplication.restoreOverrideCursor()
@@ -4215,7 +4232,15 @@ class MainWindow(QMainWindow):
         return directory if directory.is_dir() else self._application_paths.data_root
 
     def _activate_project(self, name: str, *, database: ProjectDatabase) -> None:
+        # Resolve resources before replacing the active project. A missing or
+        # malformed global catalog must not leave a Canadian project half-open.
+        scope = database.project.get().scope
+        catalog = self._catalogs.for_scope(scope)
+        if scope == "canada":
+            database.species.reconcile_catalog_keys(catalog)
         self._clear_review()
+        self._class_catalog = catalog
+        self.review_page.set_class_catalog(catalog)
         self._reset_results_page()
         self._project_open = True
         self.close_project_action.setEnabled(True)
@@ -4309,9 +4334,8 @@ class MainWindow(QMainWindow):
             browse_root=self._database.path.parent,
             editable=True,
         )
-        settings = json.loads(project.analysis_settings_json)
         self.analysis_page.configure(
-            settings if isinstance(settings, dict) else {},
+            analysis_settings(project.analysis_settings_json),
             recording_directory=recording_directory,
             recurse=project.recurse,
             species_count=len(target_species),

@@ -392,6 +392,7 @@ def test_project_recording_directory_and_recurse_setting(tmp_path: Path):
 def test_project_analysis_settings_are_persisted(tmp_path: Path):
     database = create_project(tmp_path)
     settings = {
+        "scope": "canada",
         "min_score": 0.65,
         "max_models": 8,
         "num_threads": 3,
@@ -424,7 +425,7 @@ def test_analysis_run_settings_are_retrieved_from_run_snapshot(tmp_path: Path):
         recording_ids=[recording.id],
     )
 
-    assert database.analysis.settings(run_id) == {"min_score": 0.72}
+    assert database.analysis.settings(run_id) == {"scope": "canada", "min_score": 0.72}
 
 
 def test_analysis_run_can_be_renamed_and_restored_to_default(tmp_path: Path):
@@ -459,7 +460,7 @@ def test_run_summary_preserves_failure_and_import_resume_eligibility(tmp_path: P
     assert (run.completed_recordings, run.total_recordings) == (1, 2)
     assert run.resumable
     assert run.error_message == "Cannot load 1.wav"
-    assert json.loads(run.settings_json) == {"min_score": 0.7}
+    assert json.loads(run.settings_json) == {"scope": "canada", "min_score": 0.7}
     batch_id = database.imports.create_batch("hawkears")
     database.analysis.link_import(run_id, batch_id)
     assert database.analysis.list_runs()[0].imported
@@ -2158,3 +2159,31 @@ def test_clear_run_reviews_resets_queue_states_and_preserves_other_runs(tmp_path
         assert [tuple(row) for row in reviews] == [
             (database.review_queues.detection_ids(other_queue_id)[0], "Confirmed")
         ]
+
+
+def test_changed_catalog_key_preserves_project_and_run_species(tmp_path: Path):
+    db = create_project(tmp_path)
+    old = db.species.add(
+        "American Barn Owl",
+        source=SpeciesSource.HAWKEARS,
+        canonical_key="hawkears:BANO",
+        class_name="American Barn Owl",
+        species_code="ABOW",
+        ebird_code="brnowl",
+    )
+    db.species.set_project_species([old.id])
+    recording = db.recordings.add(tmp_path / "dawn.wav")
+    run = db.analysis.create_run(
+        "test", {}, species_ids=[old.id], recording_ids=[recording.id]
+    )
+    current = SpeciesDefinition(
+        "hawkears:ABOW", "Barn Owl", "Barn Owl", "Tyto furcata", "ABOW", "brnowl", 32
+    )
+    db.species.reconcile_catalog_keys([current])
+    db.species.reconcile_catalog_keys([current])
+    (updated,) = db.species.list_project_species()
+    assert updated.id == old.id
+    assert updated.class_name == "Barn Owl"
+    assert updated.canonical_key == current.canonical_key
+    db.species.set_project_species_from_catalog([current])
+    assert db.species.list_for_analysis_run(run) == [updated]

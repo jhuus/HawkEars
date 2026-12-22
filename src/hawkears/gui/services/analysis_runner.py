@@ -16,7 +16,7 @@ from hawkears.core.analyzer import find_recording_paths
 from hawkears.core.filelist import resolve_filelist_metadata
 from hawkears.core.recording_date import extract_recording_date
 from hawkears.gui.database import ProjectDatabase
-from hawkears.gui.database.records import Recording, Species
+from hawkears.gui.database.records import Recording, Species, validate_scope
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class AnalysisRunner(QObject):
         self._checkpoint_lock = threading.Lock()
         self._recording_by_path: dict[Path, Recording] = {}
         self._item_ids: dict[int, int] = {}
-        self._species_by_name: dict[str, Species] = {}
+        self._species_by_label: dict[str, Species] = {}
         self._database: ProjectDatabase | None = None
 
     def cancel(self) -> None:
@@ -69,6 +69,7 @@ class AnalysisRunner(QObject):
         saved_count = 0
         try:
             if self.resume_run_id is None:
+                self.settings.setdefault("scope", database.project.get().scope)
                 paths = [
                     Path(path).resolve()
                     for path in find_recording_paths(
@@ -100,6 +101,9 @@ class AnalysisRunner(QObject):
                         "This analysis run has no recordings left to resume."
                     )
 
+            scope = validate_scope(self.settings["scope"])
+            if scope == "global":
+                self.settings.pop("location", None)
             location = self.settings.get("location", {})
             location = location if isinstance(location, dict) else {}
             recording_metadata = (
@@ -143,8 +147,15 @@ class AnalysisRunner(QObject):
                 path: recording for path, recording in zip(paths, recordings)
             }
             self._item_ids = item_ids
-            self._species_by_name = {
-                (item.class_name or item.common_name): item for item in self.species
+            # Request BirdNET IDs for internal callbacks. Public labels and
+            # names can change without changing a global species identity.
+            self._species_by_label = {
+                (
+                    item.canonical_key.removeprefix("birdnet:")
+                    if scope == "global" and item.canonical_key
+                    else item.class_name or item.common_name
+                ): item
+                for item in self.species
             }
             saved_count = database.analysis.detection_count(self.run_id)
 
@@ -200,8 +211,9 @@ class AnalysisRunner(QObject):
                     if "max_models" in self.settings
                     else None
                 ),
+                scope=scope,
                 model_mode=str(self.settings.get("model_mode", "hawkears")),
-                label_field="names",
+                label_field="alt_codes" if scope == "global" else "names",
                 recurse=self.recurse,
                 quiet=True,
                 return_results=False,
@@ -211,9 +223,7 @@ class AnalysisRunner(QObject):
                 pause_callback=self._pause_callback,
                 recording_paths=paths,
                 occurrence_metadata=occurrence_metadata,
-                include_names=[
-                    item.class_name or item.common_name for item in self.species
-                ],
+                include_names=list(self._species_by_label),
                 raise_errors=True,
                 data_root=self.data_root,
             )
@@ -267,7 +277,7 @@ class AnalysisRunner(QObject):
         recording = self._recording_by_path[path]
         rows = []
         for detection in result.detections:
-            detected_species = self._species_by_name[detection.species]
+            detected_species = self._species_by_label[detection.species]
             start_ms = round(detection.start_time * 1000)
             end_ms = max(start_ms + 1, round(detection.end_time * 1000))
             rows.append((detected_species.id, start_ms, end_ms, detection.score))

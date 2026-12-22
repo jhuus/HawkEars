@@ -60,3 +60,44 @@ def test_catalog_applies_taxonomy_with_stable_model_key(tmp_path: Path):
     assert definitions[0].species_code == "BAOW"
     assert definitions[0].common_name == "Barred Owl"
     assert definitions[0].scientific_name == "Strix varia"
+
+
+def test_development_catalog_accepts_directory_column(tmp_path: Path):
+    catalog = write_catalog(
+        tmp_path / "classes.csv",
+        "Name,Code,AltName,AltCode,Dir\n"
+        "Black Bear,Bear,Ursus americanus,,Bear\n"
+        "California Scrub-Jay,CASJ,Aphelocoma californica,cowscj1,\n",
+    )
+    definitions = load_class_catalog(catalog, include_birdcode=True)
+    assert [item.species_code for item in definitions] == ["Bear", "CASJ", "WECE"]
+    assert definitions[0].ebird_code is None
+
+
+def test_canadian_catalog_upgrades_legacy_selection_in_memory(tmp_path: Path):
+    from hawkears.core.package_regions import default_package_region, package_resources
+
+    packaged = package_resources(default_package_region()).joinpath(
+        "data", "classes.csv"
+    )
+    current = load_class_catalog(Path(str(packaged)), include_birdcode=True)
+    expected = {item.species_code for item in current}
+    assert len(current) == len(expected) == 431
+    assert {"CASJ", "WECE", "Bear", "SQRL-GRAY", "Moose", "Dog"} <= expected
+
+    original = (
+        "Name,Code,AltName,AltCode\n"
+        "Canine,Canine,Canine,Canine\n"
+        "Squirrel,Squirrel,Squirrel,Squirrel\n"
+        "Barn Owl,BANO,Tyto furcata,brnowl\n"
+        "Barred Owl,BADO,Strix varia,brdowl\n"
+    )
+    catalog = write_catalog(tmp_path / "classes.csv", original)
+    upgraded = load_class_catalog(catalog, include_birdcode=True)
+    assert len(upgraded) == len(current)
+    assert {item.species_code for item in upgraded} == expected
+    assert (
+        next(item for item in upgraded if item.species_code == "ABOW").canonical_key
+        == "hawkears:ABOW"
+    )
+    assert catalog.read_text() == original

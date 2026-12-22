@@ -1,11 +1,39 @@
 """Project metadata persistence."""
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Mapping, Optional
 
 from hawkears.gui.database.connection import connect, transaction
-from hawkears.gui.database.records import PathType, Project
+from hawkears.gui.database.records import (
+    PathType,
+    Project,
+    analysis_settings,
+    validate_scope,
+)
+
+
+def stored_settings(connection: sqlite3.Connection) -> dict[str, object]:
+    row = connection.execute(
+        "SELECT analysis_settings_json FROM project WHERE id = 1"
+    ).fetchone()
+    if row is None:
+        raise LookupError("Project metadata is missing.")
+    return analysis_settings(row[0])
+
+
+def scoped_settings(
+    connection: sqlite3.Connection, settings: Mapping[str, object]
+) -> dict[str, object]:
+    """Bind a settings save or run to the project in the same transaction."""
+    scope = stored_settings(connection)["scope"]
+    if settings.get("scope", scope) != scope:
+        raise ValueError("Analysis scope does not match the project.")
+    result = {**settings, "scope": scope}
+    if scope == "global":
+        result.pop("location", None)
+    return result
 
 
 class ProjectRepository:
@@ -44,6 +72,7 @@ class ProjectRepository:
         analysis_settings_json: str,
     ) -> Project:
         with transaction(self.database_path) as connection:
+            settings = scoped_settings(connection, json.loads(analysis_settings_json))
             connection.execute(
                 """
                 UPDATE project
@@ -51,7 +80,7 @@ class ProjectRepository:
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                 WHERE id = 1
                 """,
-                (name.strip(), description, analysis_settings_json),
+                (name.strip(), description, json.dumps(settings, sort_keys=True)),
             )
         return self.get()
 
@@ -89,8 +118,10 @@ class ProjectRepository:
 
     def set_analysis_settings(self, settings: Mapping[str, object]) -> Project:
         """Persist the editable inference defaults for this project."""
-        settings_json = json.dumps(settings, sort_keys=True)
         with transaction(self.database_path) as connection:
+            settings_json = json.dumps(
+                scoped_settings(connection, settings), sort_keys=True
+            )
             connection.execute(
                 """
                 UPDATE project
@@ -100,4 +131,31 @@ class ProjectRepository:
                 """,
                 (settings_json,),
             )
+        return self.get()
+
+    def set_scope(self, scope: str) -> Project:
+        """Change catalogs before analysis, clearing the previous catalog selection."""
+        validate_scope(scope)
+        with transaction(self.database_path) as connection:
+            settings = stored_settings(connection)
+            if settings["scope"] != scope:
+                if connection.execute(
+                    "SELECT EXISTS(SELECT 1 FROM analysis_run) OR EXISTS(SELECT 1 FROM detection)"
+                ).fetchone()[0]:
+                    raise ValueError(
+                        "Cannot change scope while the project has runs or detections."
+                    )
+                # Catalog rows can share eBird codes across scopes. No run or
+                # detection references them at this point. Keep custom species.
+                connection.execute("DELETE FROM project_species WHERE project_id = 1")
+                connection.execute(
+                    "DELETE FROM species WHERE source = 'hawkears' AND canonical_key IS NOT NULL"
+                )
+                settings["scope"] = scope
+                settings.pop("location", None)
+                connection.execute(
+                    """UPDATE project SET analysis_settings_json = ?,
+                       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = 1""",
+                    (json.dumps(settings, sort_keys=True),),
+                )
         return self.get()

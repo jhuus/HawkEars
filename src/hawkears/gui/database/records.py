@@ -1,5 +1,6 @@
 """Typed values returned by project repositories."""
 
+import json
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -8,6 +9,21 @@ from typing import Optional
 
 class StringEnum(str, Enum):
     """String-valued enum compatible with all supported Python versions."""
+
+
+def validate_scope(value: object) -> str:
+    if not isinstance(value, str) or value not in ("canada", "global"):
+        raise ValueError(f"Unknown analysis scope: {value!r}")
+    return value
+
+
+def analysis_settings(raw: str) -> dict[str, object]:
+    """Projects and run snapshots written before scope support are Canadian."""
+    settings = json.loads(raw)
+    if not isinstance(settings, dict):
+        raise ValueError("Expected a JSON object for analysis settings.")
+    settings["scope"] = validate_scope(settings.get("scope", "canada"))
+    return settings
 
 
 class SpeciesSource(StringEnum):
@@ -44,6 +60,10 @@ class Project:
     recording_directory: Optional[str]
     recording_path_type: Optional[PathType]
     recurse: bool
+
+    @property
+    def scope(self) -> str:
+        return str(analysis_settings(self.analysis_settings_json)["scope"])
 
     def resolved_recording_directory(self, project_path: Path) -> Optional[Path]:
         """Resolve the configured recording directory from the project location."""
@@ -174,6 +194,10 @@ class AnalysisRunSummary:
     imported: bool = False
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
+
+    @property
+    def scope(self) -> str:
+        return str(analysis_settings(self.settings_json)["scope"])
 
     @property
     def resumable(self) -> bool:
