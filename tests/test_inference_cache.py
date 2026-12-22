@@ -38,7 +38,15 @@ def recordings(tmp_path, monkeypatch):
 
     monkeypatch.setattr(analyzer, "Predictor", Predictor)
 
-    def run(*, include=None, threshold=0.5, threads=1, cache=True, count=1):
+    def run(
+        *,
+        include=None,
+        threshold=0.5,
+        threads=1,
+        cache=True,
+        count=1,
+        cancel_after=None,
+    ):
         cfg = HawkEarsBaseConfig()
         cfg.misc.ckpt_folder = str(tmp_path)
         cfg.hawkears.exclude_list = None
@@ -61,8 +69,9 @@ def recordings(tmp_path, monkeypatch):
             cache=cache,
             recording_callback=completed.append,
             progress_callback=progress.append,
+            cancellation_callback=lambda: len(completed) == cancel_after,
         )
-        assert len(completed) == result.recording_count
+        assert len(completed) == (cancel_after or result.recording_count)
         assert sum(item.cached for item in progress) == worker.cache_hits
         return worker, result
 
@@ -136,3 +145,28 @@ def test_low_band_reuses_both_columns_and_respects_selection():
     manager.process_cached("test.wav", data, 0)
     np.testing.assert_array_equal(data.scores, [[0, 0.8], [0, 0]])
     handler.predict.assert_called_once()
+
+
+def test_cancelled_run_keeps_finished_entries(recordings):
+    _, events, run = recordings
+    worker, _ = run(cancel_after=1)
+    assert worker.cache_misses == 1
+    worker, resumed = run()
+    assert worker.cache_hits == worker.cache_misses == 1
+    assert events == ["load", "b.wav"]
+    _, fresh = run(cache=False)
+    assert resumed == fresh
+
+
+def test_cache_write_error_preserves_detections(recordings, monkeypatch):
+    _, _, run = recordings
+    _, baseline = run(cache=False)
+
+    def disk_full(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(np, "savez_compressed", disk_full)
+    worker, result = run()
+    assert worker.cache_misses == 2
+    assert result == baseline
+    assert not list(worker.frame_cache.directory.glob("*.npz"))

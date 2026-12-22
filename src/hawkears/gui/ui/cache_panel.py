@@ -34,6 +34,7 @@ class CachePanel(QFrame):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.refresh)
         self._running = False
+        self._grouse = False
         self._clearing = False
         self.measured.connect(self._apply, Qt.ConnectionType.QueuedConnection)
         layout = QGridLayout(self)
@@ -59,7 +60,11 @@ class CachePanel(QFrame):
             )
         )
 
-    def configure(self, root, recurse=False, settings=None, *, force=False):
+    def configure(
+        self, root, recurse=False, settings=None, *, grouse=None, force=False
+    ):
+        if grouse is not None:
+            self._grouse = grouse
         settings = settings or {}
         location = settings.get("location") or {}
         key = (
@@ -70,6 +75,7 @@ class CachePanel(QFrame):
             settings.get("max_models"),
             settings.get("cache"),
             location.get("path"),
+            self._grouse,
         )
         if not force and key == self._key:
             return
@@ -80,7 +86,9 @@ class CachePanel(QFrame):
         self._timer.stop()
         self._pool.clear()
         self._estimate = (
-            CacheEstimate(root, self.data_root, recurse, settings) if root else None
+            CacheEstimate(root, self.data_root, recurse, settings, grouse=self._grouse)
+            if root
+            else None
         )
         self._apply(self._generation, None)
         if root:

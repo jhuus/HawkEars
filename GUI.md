@@ -67,6 +67,8 @@ The Analyze page provides the main inference settings:
 
 **Cache inference results** is on by default and saved per project. It stores frame scores in `HawkEars-cache` in the recording directory. Change the threshold or target species to reuse scores for unchanged recordings. Each scope and model combination has its own cache. Turn the option off to bypass the cache without deleting it.
 
+For a quick check, run the same directory twice with different minimum scores. The second run should report cached scores. New or modified files still need inference. HawkEars checks the relative path, file size and modification time. Clear the cache if you replace audio while preserving all three. Selecting Ruffed Grouse or Spruce Grouse for the first time can require an additional low-band analysis.
+
 The sidebar shows **Cache used** across all configurations, **Needed** for additional uncached recordings before compression, and **Disk free** on the recording drive. A dash means the value is unavailable. Choose **Clear cache…** from the project menu to remove cached scores for all projects sharing that recording directory. Recordings and saved results are preserved.
 
 Before a new run, HawkEars checks the installed models against your target species. Each species needs at least one selected model with a positive weight. Adding a model can change the weights. Choose **View species** to see unsupported targets, then change models or confirm their removal from the project selection. Previous runs retain their original species and settings. Resume checks those saved selections separately.

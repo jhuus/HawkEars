@@ -165,8 +165,10 @@ class FrameCache:
                 names = set(archive.files) - {"fingerprint", "recording", "arrays"}
                 if archive["arrays"].item() != _json(sorted(names)):
                     return None
+                if not {"scores", "audio_seconds"} <= names:
+                    return None
                 if metadata_only:
-                    return True
+                    return frozenset(names)
                 data = FrameData(
                     archive["scores"],
                     float(archive["audio_seconds"].item()),
@@ -189,9 +191,13 @@ class FrameCache:
         ):
             return None
 
+    def cached_arrays(self, recording: Recording | None) -> frozenset[str]:
+        """Inspect available evidence without inflating the score matrices."""
+        return self._read(recording, metadata_only=True) or frozenset()
+
     def contains(self, recording: Recording | None) -> bool:
         """Quick estimate only. A full load still checks array shapes and CRCs."""
-        return self._read(recording, metadata_only=True) is True
+        return bool(self.cached_arrays(recording))
 
     def load(self, recording: Recording | None) -> FrameData | None:
         return self._read(recording, metadata_only=False)

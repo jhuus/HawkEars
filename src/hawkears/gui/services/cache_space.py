@@ -75,7 +75,8 @@ def _cache_for_project(root, data_root, scope, mode, models):
 class CacheEstimate:
     """One background worker owns each estimate and reuses unchanged audio headers."""
 
-    def __init__(self, root, data_root, recurse, settings):
+    def __init__(self, root, data_root, recurse, settings, *, grouse=False):
+        self.grouse = grouse
         self.root = root
         self.data_root = data_root
         self.recurse = recurse
@@ -126,11 +127,8 @@ class CacheEstimate:
         cfg = self.cache.config
         # Float32 probabilities, frame mask and optional class coverage mask.
         masked = cfg.scope == "global" or cfg.model_mode != "hawkears"
-        per_frame = (
-            len(cfg.class_codes) * (5 if masked else 4)
-            + 1
-            + 4 * len(cfg.low_band_codes)
-        )
+        main_bytes = len(cfg.class_codes) * (5 if masked else 4) + 1
+        low_bytes = 4 * len(cfg.low_band_codes) if self.grouse else 0
         total = self.cache.metadata_bytes_needed
         for path in paths:
             if self.cancelled.is_set():
@@ -138,11 +136,13 @@ class CacheEstimate:
             recording = self.cache.snapshot(path)
             if recording is None:
                 return None
-            if self.cache.contains(recording):
+            arrays = self.cache.cached_arrays(recording)
+            if arrays and (not low_bytes or "low_band" in arrays):
                 continue
+            per_frame = low_bytes if arrays else main_bytes + low_bytes
             if recording not in self.durations:
                 self.durations[recording] = soundfile.info(path).duration
-            total += (
-                math.ceil(self.durations[recording] * cfg.frame_rate) * per_frame + 2048
-            )
+            total += math.ceil(
+                self.durations[recording] * cfg.frame_rate
+            ) * per_frame + (256 if arrays else 2048)
         return total

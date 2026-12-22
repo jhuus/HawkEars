@@ -4149,6 +4149,15 @@ class MainWindow(QMainWindow):
                     "detection labels. If you choose variable-length labels, you can specify "
                     "a minimum length to omit shorter detections, or a maximum length to "
                     "split longer detections into multiple labels.</p>"
+                    "<h3>Cache inference results</h3>"
+                    "<p>Keep this checked to reuse scores when changing the minimum "
+                    "score or target species. HawkEars saves separate caches for each "
+                    "scope and model configuration under <b>HawkEars-cache</b> in the "
+                    "recording directory. Uncheck it to run without reading or writing cached scores.</p>"
+                    "<p>The sidebar shows total cache use, estimated additional space before "
+                    "compression and free space on the recording drive. To reclaim space, "
+                    "choose <b>Clear cache…</b> from the project menu. This affects all "
+                    "projects using that directory and keeps recordings and saved results.</p>"
                     "<h3>Location and date</h3>"
                     "<p>Canada / Northern USA supports geographic occurrence filtering and "
                     "location-specific heuristics. Set a location for the whole project "
@@ -4159,7 +4168,7 @@ class MainWindow(QMainWindow):
                     "cooperative: active recordings finish and are saved, but no more are "
                     "started. Resume continues an incomplete run with its original inference "
                     "settings, skips completed recordings, and uses the currently selected "
-                    "worker-thread count.</p>"
+                    "worker-thread count and cache option.</p>"
                     "<p>Manage runs shows the saved scope and models. Initialization and "
                     "inference times add up across attempts. Processing speed divides "
                     "audio duration by inference time and excludes time between attempts.</p>"
@@ -4572,6 +4581,10 @@ class MainWindow(QMainWindow):
             recording_directory,
             project.recurse,
             self.analysis_page.current_settings(),
+            grouse=any(
+                species.canonical_key in {"hawkears:RUGR", "hawkears:SPGR"}
+                for species in target_species
+            ),
             force=True,
         )
         self.analysis_page.configure_runs(self._database.analysis.list_runs())

@@ -189,6 +189,20 @@ This checks target coverage for all seven model combinations in each scope,
 analyzes the bundled Common Yellowthroat sample in temporary projects and
 reopens each project to verify the detections. It downloads no models.
 
+### Verifying frame caching
+
+Run `python tools/verify_frame_cache.py <data-directory>` from the checkout
+with all three model families installed. The check runs all seven model
+combinations in each scope with one HawkEars network where applicable.
+For a smaller check, add `--scope canada --mode he --models 4`.
+Use `--recording <file>` to test a longer sample.
+
+The tool copies the sample into a temporary directory, creates a cache,
+lowers the threshold and checks that the cached detections, scores, class
+order and coverage match fresh inference exactly. Timings include setup
+and frame export. The first run may also include one-time library startup.
+Cache sizes include the shared metadata for that configuration.
+
 ## Generating Teacher Targets
 
 Generate BriteKit-compatible distillation targets for the segments and classes
