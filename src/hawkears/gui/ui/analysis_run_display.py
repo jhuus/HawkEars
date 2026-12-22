@@ -5,6 +5,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QCoreApplication
 
+from hawkears.core.model_modes import parse_model_mode
 from hawkears.gui.database.records import AnalysisRunSummary, analysis_settings
 
 
@@ -33,13 +34,72 @@ def run_counts(run: AnalysisRunSummary) -> str:
     )
 
 
-def run_details(run: AnalysisRunSummary) -> str:
-    lines = [run_label(run), run_counts(run)]
+def run_configuration(run: AnalysisRunSummary) -> str:
+    scope = (
+        QCoreApplication.translate("AnalysisRunDisplay", "Global")
+        if run.scope == "global"
+        else QCoreApplication.translate("AnalysisRunDisplay", "Canada / Northern USA")
+    )
     if run.imported:
-        lines.append(
-            QCoreApplication.translate("AnalysisRunDisplay", "Imported results")
+        models = QCoreApplication.translate("AnalysisRunDisplay", "Imported results")
+    else:
+        mode = str(analysis_settings(run.settings_json).get("model_mode", "hawkears"))
+        names = {"hawkears": "HawkEars", "birdcode": "BirdCODE", "birdnet": "BirdNET"}
+        try:
+            models = " + ".join(names[family] for family in parse_model_mode(mode))
+        except ValueError:
+            models = mode
+    return f"{scope} · {models}"
+
+
+def _timing_lines(run: AnalysisRunSummary) -> list[str]:
+    timing = run.timing
+    if run.imported or timing is None:
+        return []
+    parts = [
+        QCoreApplication.translate(
+            "AnalysisRunDisplay", "Initialization time %1 s"
+        ).replace("%1", f"{timing.initialization_seconds:.2f}"),
+        QCoreApplication.translate("AnalysisRunDisplay", "Inference time %1 s").replace(
+            "%1", f"{timing.inference_seconds:.2f}"
+        ),
+    ]
+    if timing.speed is not None:
+        parts.append(
+            QCoreApplication.translate(
+                "AnalysisRunDisplay", "Processing speed %1× real time"
+            ).replace("%1", f"{timing.speed:.2f}")
         )
-    elif run.started_at and run.finished_at:
+    if run.timed_recordings < run.completed_recordings:
+        parts.append(
+            QCoreApplication.translate(
+                "AnalysisRunDisplay",
+                "Timing available for %1 of %2 completed recordings",
+            )
+            .replace("%1", str(run.timed_recordings))
+            .replace("%2", str(run.completed_recordings))
+        )
+    return parts
+
+
+def run_summary(run: AnalysisRunSummary) -> str:
+    return "\n".join(filter(None, (run_counts(run), " · ".join(_timing_lines(run)))))
+
+
+def run_details(run: AnalysisRunSummary) -> str:
+    lines = [
+        run_label(run),
+        run_configuration(run),
+        run_counts(run),
+        *_timing_lines(run),
+    ]
+    if run.timing and not run.imported:
+        lines.append(
+            QCoreApplication.translate(
+                "AnalysisRunDisplay", "Audio processed %1 s"
+            ).replace("%1", f"{run.timing.audio_seconds:.2f}")
+        )
+    if not run.imported and run.started_at and run.finished_at:
         started = datetime.fromisoformat(run.started_at)
         finished = datetime.fromisoformat(run.finished_at)
         seconds = max(0, int((finished - started).total_seconds()))
@@ -63,12 +123,8 @@ def run_details(run: AnalysisRunSummary) -> str:
         )
     settings = analysis_settings(run.settings_json)
     labels = {
-        "scope": QCoreApplication.translate("AnalysisRunDisplay", "Analysis scope"),
         "min_score": QCoreApplication.translate(
             "AnalysisRunDisplay", "Score threshold"
-        ),
-        "model_mode": QCoreApplication.translate(
-            "AnalysisRunDisplay", "Model families"
         ),
         "max_models": QCoreApplication.translate(
             "AnalysisRunDisplay", "HawkEars models"
@@ -92,7 +148,17 @@ def run_details(run: AnalysisRunSummary) -> str:
     lines.extend(
         ["", QCoreApplication.translate("AnalysisRunDisplay", "Saved run settings")]
     )
+    try:
+        uses_hawkears = "hawkears" in parse_model_mode(
+            str(settings.get("model_mode", "hawkears"))
+        )
+    except ValueError:
+        uses_hawkears = False
     for key, value in settings.items():
+        if key == "max_models" and not uses_hawkears:
+            continue
+        if key in {"scope", "model_mode"}:
+            continue
         if isinstance(value, dict):
             value = json.dumps(value, indent=2, ensure_ascii=False)
         elif value is None:

@@ -39,6 +39,21 @@ class AnalysisRecordingResult:
 
 
 @dataclass(frozen=True)
+class AnalysisTiming:
+    """Wall-clock measurements for the recordings processed in one invocation."""
+
+    initialization_seconds: float
+    inference_seconds: float
+    audio_seconds: float
+
+    @property
+    def speed(self) -> float | None:
+        if self.inference_seconds <= 0 or self.audio_seconds <= 0:
+            return None
+        return self.audio_seconds / self.inference_seconds
+
+
+@dataclass(frozen=True)
 class AnalysisResult:
     """Complete structured output from an inference run."""
 

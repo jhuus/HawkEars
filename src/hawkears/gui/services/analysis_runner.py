@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from hawkears import __version__
 from hawkears.commands._analyze import analyze
-from hawkears.core.analysis_result import AnalysisProgress
+from hawkears.core.analysis_result import AnalysisProgress, AnalysisTiming
 from hawkears.core.analysis_result import AnalysisRecordingResult
 from hawkears.core.analyzer import find_recording_paths
 from hawkears.core.filelist import resolve_filelist_metadata
@@ -86,6 +86,9 @@ class AnalysisRunner(QObject):
                     "num_threads", snapshot.get("num_threads", 1)
                 )
                 self.settings = snapshot
+                self.species = database.species.list_for_analysis_run(self.run_id)
+                if not self.species:
+                    raise ValueError(self.tr("This run has no saved target species."))
                 recordings = [
                     database.recordings.get(recording_id)
                     for recording_id in database.analysis.incomplete_recording_ids(
@@ -171,6 +174,12 @@ class AnalysisRunner(QObject):
                     str(path): saved_metadata[recording.id]
                     for path, recording in zip(paths, recordings)
                 }
+            timing: AnalysisTiming | None = None
+
+            def capture_timing(value: AnalysisTiming) -> None:
+                nonlocal timing
+                timing = value
+
             phase = "analyzing"
             analyze(
                 input_path=str(self.recording_directory),
@@ -217,6 +226,7 @@ class AnalysisRunner(QObject):
                 recurse=self.recurse,
                 quiet=True,
                 return_results=False,
+                timing_callback=capture_timing,
                 progress_callback=self._report_progress,
                 recording_callback=self._checkpoint_recording,
                 cancellation_callback=self._cancel_requested.is_set,
@@ -234,11 +244,14 @@ class AnalysisRunner(QObject):
             ) < len(paths)
             if was_cancelled:
                 database.analysis.mark_unfinished_items(self.run_id, "cancelled")
-                database.analysis.set_run_status(self.run_id, "cancelled")
-                self.cancelled.emit(self.run_id, saved_count)
-            else:
-                database.analysis.set_run_status(self.run_id, "completed")
-                self.completed.emit(self.run_id, saved_count)
+            database.analysis.set_run_status(
+                self.run_id,
+                "cancelled" if was_cancelled else "completed",
+                timing=timing,
+                timed_recordings=len(self._completed_paths),
+            )
+            signal = self.cancelled if was_cancelled else self.completed
+            signal.emit(self.run_id, saved_count)
         except Exception as error:
             if self.run_id is not None:
                 try:

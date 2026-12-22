@@ -59,7 +59,7 @@ def test_create_and_open_project(tmp_path: Path):
 
     assert database.path.is_file()
     assert database.project.get().name == "Wetland Survey"
-    assert schema_version(database.path) == 23
+    assert schema_version(database.path) == 24
     assert ProjectDatabase.is_project(database.path)
 
     reopened = ProjectDatabase.open(database.path)
@@ -123,7 +123,7 @@ def test_existing_project_adds_current_revision_index_on_upgrade(tmp_path: Path)
 
     ProjectDatabase.open(database.path)
 
-    assert schema_version(database.path) == 23
+    assert schema_version(database.path) == 24
     connection = connect(database.path, readonly=True)
     try:
         indexes = {
@@ -238,7 +238,7 @@ def test_nullable_score_migration_preserves_detection_relationships(
     history = database.detections.revisions(detection.id)
     result = database.detections.get_result(detection.id)
     ProjectDatabase.open(database.path)
-    assert schema_version(database.path) == 23
+    assert schema_version(database.path) == 24
     assert database.detections.get(detection.id) == before
     assert database.detections.revisions(detection.id) == history
     assert database.detections.get_result(detection.id) == result
@@ -2187,3 +2187,19 @@ def test_changed_catalog_key_preserves_project_and_run_species(tmp_path: Path):
     assert updated.canonical_key == current.canonical_key
     db.species.set_project_species_from_catalog([current])
     assert db.species.list_for_analysis_run(run) == [updated]
+
+
+def test_timing_upgrade_keeps_legacy_run_without_inventing_measurements(
+    tmp_path, monkeypatch
+):
+    from hawkears.gui.database import schema
+    from hawkears.gui.ui.analysis_run_display import run_configuration, run_summary
+
+    with monkeypatch.context() as old:
+        old.setattr(schema, "LATEST_SCHEMA_VERSION", 23)
+        db = create_project(tmp_path)
+        db.analysis.create_run("test", {}, species_ids=[], recording_ids=[])
+    (run,) = ProjectDatabase.open(db.path).analysis.list_runs()
+    assert run.timing is None and run.timed_recordings == 0
+    assert run_configuration(run) == "Canada / Northern USA · HawkEars"
+    assert "Inference time" not in run_summary(run)

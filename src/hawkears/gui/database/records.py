@@ -6,6 +6,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
+from hawkears.core.analysis_result import AnalysisTiming
+
 
 class StringEnum(str, Enum):
     """String-valued enum compatible with all supported Python versions."""
@@ -194,6 +196,8 @@ class AnalysisRunSummary:
     imported: bool = False
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
+    timing: AnalysisTiming | None = None
+    timed_recordings: int = 0
 
     @property
     def scope(self) -> str:

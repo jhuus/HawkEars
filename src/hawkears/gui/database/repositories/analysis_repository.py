@@ -7,6 +7,7 @@ from typing import Mapping, Optional, Sequence
 
 import psutil
 
+from hawkears.core.analysis_result import AnalysisTiming
 from hawkears.gui.database.connection import transaction
 from hawkears.gui.database.connection import connect
 from hawkears.gui.database.records import (
@@ -78,7 +79,13 @@ class AnalysisRepository:
         return run_id
 
     def set_run_status(
-        self, run_id: int, status: str, *, error_message: Optional[str] = None
+        self,
+        run_id: int,
+        status: str,
+        *,
+        error_message: Optional[str] = None,
+        timing: AnalysisTiming | None = None,
+        timed_recordings: int = 0,
     ) -> None:
         allowed = {"pending", "running", "completed", "cancelled", "failed"}
         if status not in allowed:
@@ -93,6 +100,10 @@ class AnalysisRepository:
                 UPDATE analysis_run
                 SET status = ?, error_message = ?,
                     process_id = ?, process_started_at = ?,
+                    initialization_seconds = initialization_seconds + ?,
+                    inference_seconds = inference_seconds + ?,
+                    audio_seconds = audio_seconds + ?,
+                    timed_recordings = timed_recordings + ?,
                     started_at = CASE
                         WHEN ? = 'running' AND started_at IS NULL
                         THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -111,6 +122,10 @@ class AnalysisRepository:
                     error_message,
                     process_id,
                     process_started_at,
+                    timing.initialization_seconds if timing else 0,
+                    timing.inference_seconds if timing else 0,
+                    timing.audio_seconds if timing else 0,
+                    timed_recordings if timing else 0,
                     status,
                     status,
                     status,
@@ -371,6 +386,16 @@ class AnalysisRepository:
                     imported=bool(row["imported"]),
                     started_at=row["started_at"],
                     finished_at=row["finished_at"],
+                    timed_recordings=row["timed_recordings"],
+                    timing=(
+                        AnalysisTiming(
+                            row["initialization_seconds"],
+                            row["inference_seconds"],
+                            row["audio_seconds"],
+                        )
+                        if row["timed_recordings"]
+                        else None
+                    ),
                 )
                 for row in connection.execute("""
                     SELECT analysis_run.*,

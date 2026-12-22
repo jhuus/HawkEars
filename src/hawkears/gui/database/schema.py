@@ -32,6 +32,7 @@ MIGRATION_NAMES = (
     "021_resumable_analysis.sql",
     "022_detection_current_revision_index.sql",
     "023_nullable_inference_score.sql",
+    "024_analysis_timing.sql",
 )
 LATEST_SCHEMA_VERSION = len(MIGRATION_NAMES)
 

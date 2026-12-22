@@ -97,7 +97,9 @@ The location dialog is shown when you click **Configure location**:
   <img src="images/GUI-LocationDialog-FileList.png" width="500">
 </p>
 
-Clicking **Manage runs** lets you review, rename or delete your analysis runs:
+**Manage runs** shows each run’s scope, model combination and saved settings. You can also rename or delete a run.
+
+**Previous runs** shows initialization time, inference time and processing speed for measured runs. Speed divides the duration of processed audio by inference time. A speed of 10× means one minute of inference processed ten minutes of audio. Resuming adds the new measurements to the earlier totals. Elapsed time includes the gap between attempts, while inference time excludes it. Older projects retain their history and show timing only for recordings measured after the upgrade.
 
 ![](images/GUI-ManageAnalysisRuns.png)
 

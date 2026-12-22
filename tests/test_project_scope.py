@@ -175,3 +175,85 @@ def test_global_resume_uses_snapshot_and_birdnet_ids(tmp_path, worldwide, monkey
     assert arguments["region"] is arguments["occurrence_metadata"] is None
     (hit,) = db.detections.list_results(run)
     assert hit.species_name == "European Goldfinch"
+
+
+def test_global_cancel_and_resume_preserve_targets_and_combine_timing(
+    tmp_path, worldwide, monkeypatch
+):
+    from hawkears.core.analysis_result import (
+        AnalysisProgress,
+        AnalysisRecordingResult,
+        AnalysisTiming,
+        InferenceDetection,
+    )
+    from hawkears.gui.services import analysis_runner
+
+    db = ProjectDatabase.create(tmp_path / "birds.hawkears", "Birds", scope="global")
+    target = next(d for d in worldwide if d.species_code == "eurgol")
+    db.species.set_project_species_from_catalog([target])
+    paths = [tmp_path / "one.wav", tmp_path / "two.wav"]
+    for path in paths:
+        path.touch()
+    monkeypatch.setattr(analysis_runner, "find_recording_paths", lambda *_: paths)
+    settings = {
+        "model_mode": "birdcode+birdnet",
+        "num_threads": 1,
+        "location": {
+            "mode": "filelist",
+            "path": "missing.csv",
+            "date_mode": "filename",
+        },
+    }
+
+    def cooling():
+        return False
+
+    def analyze(**kwargs):
+        assert kwargs["pause_callback"] is cooling
+        assert kwargs["scope"] == "global"
+        assert kwargs["model_mode"] == "birdcode+birdnet"
+        assert kwargs["include_names"] == ["BN-2922"]
+        assert kwargs["label_field"] == "alt_codes"
+        for key in ("date", "region", "lat", "lon", "filelist", "occurrence_metadata"):
+            assert kwargs[key] is None
+        assert kwargs["recording_paths"] == paths[attempt:]
+        assert kwargs["num_threads"] == attempt + 1
+        path = paths[attempt]
+        hit = InferenceDetection(path, "BN-2922", 1.0, 4.0, 0.9)
+        kwargs["recording_callback"](AnalysisRecordingResult(path, (hit,)))
+        kwargs["progress_callback"](AnalysisProgress(1, 2 - attempt, path))
+        assert kwargs["cancellation_callback"]() == (attempt == 0)
+        kwargs["timing_callback"](AnalysisTiming(1, 2 + attempt, 30))
+
+    monkeypatch.setattr(analysis_runner, "analyze", analyze)
+    errors = []
+    for attempt in (0, 1):
+        if attempt:
+            db.species.set_project_species_from_catalog([worldwide[0]])
+            settings = {"model_mode": "hawkears", "num_threads": 2}
+        runner = analysis_runner.AnalysisRunner(
+            db.path,
+            tmp_path,
+            False,
+            db.species.list_project_species(),
+            settings,
+            resume_run_id=1 if attempt else None,
+            pause_callback=cooling,
+        )
+        runner.failed.connect(lambda _, details: errors.append(details))
+        if not attempt:
+            runner.progress_changed.connect(lambda *_: runner.cancel())
+        runner.run()
+        assert not errors
+        (run,) = ProjectDatabase.open(db.path).analysis.list_runs()
+        assert run.status == ("completed" if attempt else "cancelled")
+        assert run.timed_recordings == run.completed_recordings == attempt + 1
+        assert run.detection_count == attempt + 1
+        assert "location" not in db.analysis.settings(run.id)
+        assert db.analysis.settings(run.id)["num_threads"] == 1
+    assert run.timing == AnalysisTiming(2, 5, 60)
+    assert run.timing.speed == 12
+    assert {hit.recording_name for hit in db.detections.list_results(1)} == {
+        "one.wav",
+        "two.wav",
+    }

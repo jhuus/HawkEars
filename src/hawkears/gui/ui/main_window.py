@@ -115,7 +115,13 @@ from hawkears.gui.database.result_queries import (
 )
 from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
 from hawkears.gui.recording_time import detection_time_of_day
-from hawkears.gui.ui.analysis_run_display import run_counts, run_details, run_label
+from hawkears.gui.ui.analysis_run_display import (
+    run_configuration,
+    run_counts,
+    run_details,
+    run_label,
+    run_summary,
+)
 from hawkears.gui.diagnostics import diagnostic_directory
 from hawkears.gui.services.class_catalog import ProjectCatalogs, catalog_path, load_class_catalog
 from hawkears.gui.services.location_catalog import (
@@ -985,7 +991,7 @@ class AnalysisPage(QWidget):
     def _previous_run_changed(self) -> None:
         run = self._previous_runs.get(self.previous_run.currentData())
         self.previous_summary.setText(
-            run_counts(run) if run is not None else self.tr("No previous runs.")
+            run_summary(run) if run is not None else self.tr("No previous runs.")
         )
         self.view_results_button.setEnabled(run is not None and not self._running)
         self.manage_run_button.setEnabled(run is not None and not self._running)
@@ -1390,7 +1396,7 @@ class AnalysisRunsDialog(QDialog):
         self.run.blockSignals(True)
         self.run.clear()
         for run in runs:
-            self.run.addItem(f"{run_label(run)} · {run_counts(run)}", run.id)
+            self.run.addItem(f"{run_label(run)} · {run_configuration(run)}", run.id)
         selected = self.run.findData(current)
         self.run.setCurrentIndex(max(0, selected))
         self.run.blockSignals(False)
@@ -4063,6 +4069,9 @@ class MainWindow(QMainWindow):
                     "started. Resume continues an incomplete run with its original inference "
                     "settings, skips completed recordings, and uses the currently selected "
                     "worker-thread count.</p>"
+                    "<p>Manage runs shows the saved scope and models. Initialization and "
+                    "inference times add up across attempts. Processing speed divides "
+                    "audio duration by inference time and excludes time between attempts.</p>"
                     "<p><b>Import analysis results</b> loads compatible Audacity or CSV "
                     "output produced by the HawkEars command-line interface or exported "
                     "in the Results tab.</p>"
@@ -4544,15 +4553,14 @@ class MainWindow(QMainWindow):
             return
         project = self._database.project.get()
         recording_directory = project.resolved_recording_directory(self._database.path)
-        species = self._database.species.list_for_analysis_run(run_id)
-        if recording_directory is None or not species:
+        if recording_directory is None:
             self.analysis_page.analysis_failed()
             return
         runner = AnalysisRunner(
             self._database.path,
             recording_directory,
             project.recurse,
-            species,
+            (),  # The worker loads the saved target species on resume.
             self.analysis_page.current_settings(),
             self._application_paths.data_root,
             resume_run_id=run_id,

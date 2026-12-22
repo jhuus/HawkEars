@@ -24,6 +24,7 @@ from hawkears.core.analysis_result import (
     AnalysisProgress,
     AnalysisRecordingResult,
     AnalysisResult,
+    AnalysisTiming,
 )
 
 _BIRDCODE_STARTUP_LOGGERS = {"gcsfs", "avex.io", "avex.models.utils.registry"}
@@ -102,6 +103,7 @@ def analyze(
     raise_errors: bool = False,
     data_root: Path | str | None = None,
     skip_unreadable: bool = False,
+    timing_callback: Optional[Callable[[AnalysisTiming], None]] = None,
     pause_callback: Optional[Callable[[], bool]] = None,
 ) -> AnalysisResult | None:
     """
@@ -147,6 +149,7 @@ def analyze(
     - min_label_length: Minimum length in seconds for variable-duration labels.
       Shorter labels, including pieces created by max_label_length, are omitted.
       Must be a multiple of 0.25 seconds.
+    - timing_callback: Receive CLI timing statistics when recordings finish, even in quiet mode.
     - progress_callback: Optional callback receiving progress notifications.
     - recording_callback: Optional callback receiving detections as each recording
       completes. The callback finishes before completion progress is reported.
@@ -393,23 +396,32 @@ def analyze(
             pause_callback=pause_callback,
         )
 
-        if not quiet:
+        if not quiet or timing_callback is not None:
             elapsed = perf_counter() - start_time
             started = analyzer.inference_started_at
             finished = analyzer.inference_finished_at
             if started is not None and finished is not None:
-                inference = finished - started
-                logging.info(
-                    "\nInitialization time = %.2f seconds", started - start_time
+                timing = AnalysisTiming(
+                    started - start_time, finished - started, analyzer.audio_seconds
                 )
-                logging.info("Inference time = %.2f seconds", inference)
-                if inference > 0 and analyzer.audio_seconds > 0:
+                if timing_callback is not None:
+                    timing_callback(timing)
+                if not quiet:
                     logging.info(
-                        "Processing speed = %.2fx real time (%.2f seconds of audio)",
-                        analyzer.audio_seconds / inference,
-                        analyzer.audio_seconds,
+                        "\nInitialization time = %.2f seconds",
+                        timing.initialization_seconds,
                     )
-            logging.info("Elapsed time = %.2f seconds", elapsed)
+                    logging.info(
+                        "Inference time = %.2f seconds", timing.inference_seconds
+                    )
+                    if timing.speed is not None:
+                        logging.info(
+                            "Processing speed = %.2fx real time (%.2f seconds of audio)",
+                            timing.speed,
+                            timing.audio_seconds,
+                        )
+            if not quiet:
+                logging.info("Elapsed time = %.2f seconds", elapsed)
         return result
     except (InferenceError, ValueError) as e:
         if raise_errors:

@@ -632,3 +632,31 @@ def test_timing_log_uses_inference_wall_time(tmp_path, monkeypatch, caplog):
         in caplog.text
     )
     assert "Elapsed time = 35.75 seconds" in caplog.text
+
+
+def test_quiet_timing_callback_matches_cli_without_collecting_results(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import patch
+    from hawkears.commands import _analyze
+    from hawkears.core.analysis_result import AnalysisTiming
+
+    (tmp_path / "data" / "ckpt").mkdir(parents=True)
+    monkeypatch.setattr(_analyze, "perf_counter", lambda: 100.0)
+    timings = []
+    with patch("hawkears.core.analyzer.Analyzer") as constructor:
+        analyzer = constructor.return_value
+        analyzer.inference_started_at = 105.25
+        analyzer.inference_finished_at = 135.25
+        analyzer.audio_seconds = 60000
+        _analyze.analyze(
+            input_path=str(tmp_path),
+            data_root=tmp_path,
+            max_models=1,
+            quiet=True,
+            timing_callback=timings.append,
+            raise_errors=True,
+        )
+    assert timings == [AnalysisTiming(5.25, 30, 60000)]
+    assert timings[0].speed == 2000
+    assert AnalysisTiming(1, 0, 10).speed is None

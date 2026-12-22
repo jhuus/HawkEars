@@ -946,3 +946,37 @@ def test_manage_analysis_runs_shows_saved_elapsed_time(tmp_path):
     assert "Elapsed time" not in dialog.details.toPlainText()
     dialog.close()
     app.processEvents()
+
+
+def test_run_history_shows_saved_models_and_measured_audio(tmp_path):
+    from hawkears.core.analysis_result import AnalysisTiming
+
+    app = QApplication.instance() or QApplication([])
+    run = AnalysisRunSummary(
+        1,
+        None,
+        "completed",
+        "2026-12-01",
+        2,
+        3,
+        3,
+        settings_json='{"scope":"global","model_mode":"birdcode+birdnet"}',
+        timing=AnalysisTiming(1.25, 5, 60),
+        timed_recordings=2,
+    )
+    dialog = AnalysisRunsDialog([run])
+    page = AnalysisPage(ApplicationPaths(tmp_path))
+    page.configure_runs([run])
+    assert "Global · BirdCODE + BirdNET" in dialog.run.currentText()
+    assert "Audio processed 60.00 s" in dialog.details.toPlainText()
+    for text in (dialog.details.toPlainText(), page.previous_summary.text()):
+        assert "Initialization time 1.25 s" in text
+        assert "Inference time 5.00 s" in text
+        assert "Processing speed 12.00× real time" in text
+        assert "Timing available for 2 of 3" in text
+    dialog.configure_runs([replace(run, imported=True)])
+    assert "Imported results" in dialog.run.currentText()
+    assert "Processing speed" not in dialog.details.toPlainText()
+    dialog.close()
+    page.close()
+    app.processEvents()
