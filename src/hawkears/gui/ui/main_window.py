@@ -340,7 +340,6 @@ class WelcomePage(QWidget):
 
 class ProjectPage(QWidget):
     analysis_scope_changed = Signal(str)
-    new_scope_project_requested = Signal()
     recording_scope_changed = Signal(object, bool)
     edit_species_requested = Signal()
     help_requested = Signal(str)
@@ -372,9 +371,6 @@ class ProjectPage(QWidget):
         self.scope_description.setWordWrap(True)
         self.scope_description.setObjectName("muted")
         row.addWidget(self.scope_description, 1)
-        self.new_scope_project = QPushButton()
-        self.new_scope_project.clicked.connect(self.new_scope_project_requested)
-        row.addWidget(self.new_scope_project)
         scope_layout.addLayout(row)
         outer.addWidget(scope_card)
         self.configure_scope("canada", locked=False)
@@ -449,16 +445,18 @@ class ProjectPage(QWidget):
         self.analysis_scope.setCurrentIndex(self.analysis_scope.findData(scope))
         self.analysis_scope.blockSignals(False)
         self.analysis_scope.setEnabled(not locked)
-        self.new_scope_project.setVisible(locked)
-        self.new_scope_project.setText(
-            self.tr("New global project…")
-            if scope == "canada"
-            else self.tr("New Canadian project…")
-        )
-        self.scope_description.setText(
+        tooltip = (
             self.tr(
-                "Saved runs or detections lock this scope. A new project can reuse the recording directory."
+                "Saved runs or detections lock the analysis scope. "
+                "Choose File → New project… to use a different scope."
             )
+            if locked
+            else ""
+        )
+        self.analysis_scope.setToolTip(tooltip)
+        self.scope_description.setToolTip(tooltip)
+        self.scope_description.setText(
+            self.tr("Saved runs or detections lock this scope.")
             if locked
             else (
                 self.tr(
@@ -3846,7 +3844,6 @@ class MainWindow(QMainWindow):
         self.review_page.previous_requested.connect(self._open_previous_review)
         self.review_page.next_requested.connect(self._next_without_saving)
         self.project_page.analysis_scope_changed.connect(self._change_scope)
-        self.project_page.new_scope_project_requested.connect(self._new_scope_project)
         self.project_page.recording_scope_changed.connect(self._save_recording_scope)
         self.project_page.edit_species_requested.connect(self._edit_species)
         self.analysis_page.settings_changed.connect(self._save_analysis_settings)
@@ -4342,19 +4339,7 @@ class MainWindow(QMainWindow):
         )
 
     def _create_project(self) -> None:
-        self._new_project("canada")
-
-    def _new_scope_project(self) -> None:
-        if self._database is None:
-            return
-        project = self._database.project.get()
-        scope = "global" if project.scope == "canada" else "canada"
-        directory = project.resolved_recording_directory(self._database.path)
-        self._new_project(scope, directory=directory, recurse=project.recurse)
-
-    def _new_project(
-        self, scope: str, *, directory: Path | None = None, recurse: bool = False
-    ) -> None:
+        scope = "canada"
         if self._project_task_running():
             self._show_project_busy_message()
             return
@@ -4374,17 +4359,9 @@ class MainWindow(QMainWindow):
                     raise ValueError(
                         self.tr("The requested species catalog is unavailable.")
                     )
-                if directory is not None and not directory.is_dir():
-                    raise ValueError(
-                        self.tr(
-                            "The recording directory is unavailable. Choose a valid directory first."
-                        )
-                    )
                 database = ProjectDatabase.create(
                     project_path, project_path.stem, scope=scope
                 )
-                if directory is not None:
-                    database.project.set_recording_scope(directory, recurse=recurse)
             except (
                 FileExistsError,
                 OSError,

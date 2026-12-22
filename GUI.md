@@ -36,7 +36,7 @@ Create or open a project from the Welcome page, File menu or project menu in the
 * Select the directory containing the recordings.
 * Enable recursion if recordings in subdirectories should also be analyzed.
 
-Changing scope clears the species selection and location settings. The recording directory and subdirectory setting stay in place. Once the project contains runs or detections, the scope is locked. Use the adjacent new-project button to start in the other scope with the same recording directory.
+Changing scope clears the species selection and location settings. The recording directory and subdirectory setting stay in place. Once the project contains runs or detections, the scope is locked. To use a different scope, choose **File → New project…**, select the scope and choose the recording directory.
 
 **Edit species** lets you search by common or scientific name, species code, eBird code or global BirdNET ID. Complete codes take precedence over partial matches. Choose **All**, **Birds only**, **Amphibians only** or **Mammals only** under **Group**. Combine this with **Selected only** and the coverage filter to narrow the list. **All** includes other global classes such as insects and reptiles. **Select visible**, **Select supported** and **Clear visible** apply to the filtered rows and preserve hidden selections. Preview coverage for any model combination, including optional models before installation. Choose the models to run on **Analyze**.
 

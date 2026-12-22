@@ -47,7 +47,7 @@ def wait_for(app, condition):
     assert condition()
 
 
-def test_scope_switch_confirmation_and_locked_project_copy(
+def test_scope_switch_confirmation_and_locked_scope_tooltip(
     tmp_path, app, canada, monkeypatch
 ):
     db = ProjectDatabase.create(tmp_path / "original.hawkears", "Original")
@@ -86,15 +86,18 @@ def test_scope_switch_confirmation_and_locked_project_copy(
         db.analysis.create_run("test", {}, species_ids=[], recording_ids=[])
         window._update_navigation()
         assert not page.analysis_scope.isEnabled()
-        assert not page.new_scope_project.isHidden()
+        assert "New project" in page.analysis_scope.toolTip()
+        assert page.scope_description.toolTip() == page.analysis_scope.toolTip()
         dest = tmp_path / "regional.hawkears"
         monkeypatch.setattr(
             QFileDialog, "getSaveFileName", lambda *args: (str(dest), "")
         )
-        page.new_scope_project.click()
+        window._create_project()
         new = ProjectDatabase.open(dest).project.get()
-        assert new.scope == "canada" and new.recurse
-        assert new.resolved_recording_directory(dest) == recordings
+        assert new.scope == "canada" and not new.recurse
+        assert new.resolved_recording_directory(dest) is None
+        assert not page.analysis_scope.toolTip()
+        assert not page.scope_description.toolTip()
         assert window._class_catalog == canada
         assert page.analysis_scope.isEnabled()
         assert not window.analysis_page.location_button.isHidden()
