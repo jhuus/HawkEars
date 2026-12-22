@@ -2,6 +2,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from collections import namedtuple
 from types import MethodType, SimpleNamespace
+import _thread
+import signal
 import threading
 
 import pandas as pd
@@ -267,6 +269,39 @@ def test_audacity_output_reads_min_score_once(tmp_path: Path):
 def test_analysis_progress_reports_percentage():
     assert AnalysisProgress(1, 4).percent_complete == 25.0
     assert AnalysisProgress(0, 0).percent_complete == 100.0
+
+
+def test_ctrl_c_reaches_main_thread_while_workers_are_busy(tmp_path):
+    analyzer = Analyzer.__new__(Analyzer)
+    analyzer.cfg = SimpleNamespace(
+        hawkears=SimpleNamespace(filelist=None, region=None, latitude=None),
+        infer=SimpleNamespace(num_threads=2),
+    )
+    cancelled = threading.Event()
+    ready = threading.Barrier(2, timeout=5)
+
+    def process(paths, output, start, thread_num, *args, **kwargs):
+        ready.wait()
+        if thread_num == 1:
+            # Queue SIGINT for Python without waking the main thread's OS wait.
+            # This simulates a native library thread receiving terminal Ctrl+C.
+            if not cancelled.wait(0.2):
+                _thread.interrupt_main()
+        assert cancelled.wait(2), "SIGINT was deferred until worker shutdown"
+
+    analyzer._process_recordings = process
+    previous = signal.signal(signal.SIGINT, lambda *_: cancelled.set())
+    try:
+        analyzer.run(
+            str(tmp_path),
+            str(tmp_path),
+            [],
+            quiet=True,
+            recording_paths_override=[tmp_path / "a.wav", tmp_path / "b.wav"],
+            cancellation_callback=cancelled.is_set,
+        )
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def test_analyzer_returns_structured_results_and_progress(tmp_path: Path):

@@ -1203,6 +1203,13 @@ class Analyzer:
                             # Release workers waiting for cooling if a peer fails.
                             wait(futures, return_when=FIRST_EXCEPTION)
                             stop_workers.set()
+                        elif cancellation_callback is not None:
+                            # A blocking executor join can defer Python's SIGINT
+                            # handler until all recordings finish. Give the main
+                            # thread a chance to handle Ctrl+C between waits.
+                            pending = set(futures)
+                            while pending:
+                                _, pending = wait(pending, timeout=0.1)
                     except BaseException as error:
                         stop_workers.set()
                         if worker_models is not None:
