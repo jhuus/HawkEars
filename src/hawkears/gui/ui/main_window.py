@@ -88,7 +88,8 @@ from hawkears import __version__
 from hawkears.core.app_paths import ApplicationPaths, resolve_application_paths
 from hawkears.core.config_loader import get_config
 from hawkears.core.model_modes import parse_model_mode
-from hawkears.core.package_regions import BIRDNET_CHECKPOINT, BIRDNET_LABELS
+from hawkears.gui.services.model_coverage import check_models
+from hawkears.gui.ui.model_coverage import CoveragePanel
 from hawkears.gui.ui.setup_dialog import SetupDialog
 from hawkears.gui.database import InvalidProjectError, MigrationError, ProjectDatabase
 from hawkears.gui.database.records import (
@@ -98,6 +99,7 @@ from hawkears.gui.database.records import (
     ResumableAnalysisRun,
     ReviewQueueSummary,
     ReviewVerdict,
+    Species,
     SpeciesDefinition,
     SpeciesProcessingSummary,
     ValidatedReport,
@@ -553,9 +555,10 @@ class AnalysisPage(QWidget):
             (self.tr("HawkEars + BirdCODE + BirdNET"), "hawkears+birdcode+birdnet"),
         ):
             self.model_mode.addItem(label, mode)
-        self.model_status = QLabel()
-        self.model_status.setWordWrap(True)
-        self.model_status.setObjectName("muted")
+        self._target_species: tuple[Species, ...] = ()
+        self._project_path: Path | None = None
+        self.coverage = CoveragePanel(self._data_root)
+        self.resume_coverage = CoveragePanel(self._data_root, resume=True)
         self.model_install_buttons = {}
         for family, label in (
             ("birdcode", self.tr("Install BirdCODE…")),
@@ -625,7 +628,6 @@ class AnalysisPage(QWidget):
         )
         form.addRow(self.tr("Inference device"), self.inference_device)
         form.addRow(self.tr("Models"), self.model_mode)
-        form.addRow(self.model_status)
         for button in self.model_install_buttons.values():
             form.addRow(button)
         form.addRow(self.tr("Minimum score"), self.threshold)
@@ -640,7 +642,8 @@ class AnalysisPage(QWidget):
         self.max_label_length_label = QLabel(self.tr("Maximum variable label length"))
         form.addRow(self.max_label_length_label, self.max_label_length)
         settings.addLayout(form)
-        settings.addWidget(section_title(self.tr("Location")))
+        self.location_heading = section_title(self.tr("Location"))
+        settings.addWidget(self.location_heading)
         self.location_summary = QLabel(self.tr("No location logic"))
         self.location_summary.setWordWrap(True)
         self.location_summary.setObjectName("muted")
@@ -668,6 +671,7 @@ class AnalysisPage(QWidget):
         self.scope_summary = QLabel()
         self.scope_summary.setWordWrap(True)
         run.addWidget(self.scope_summary)
+        run.addWidget(self.coverage)
         details = QLabel(
             self.tr(
                 "Start a new run using the current settings on the left. "
@@ -732,6 +736,7 @@ class AnalysisPage(QWidget):
         self.resume_explanation.setWordWrap(True)
         self.resume_explanation.hide()
         run.addWidget(self.resume_explanation)
+        run.addWidget(self.resume_coverage)
         history_actions = QHBoxLayout()
         self.view_results_button = QPushButton(self.tr("View results"))
         self.view_results_button.clicked.connect(
@@ -761,11 +766,13 @@ class AnalysisPage(QWidget):
         self._editable = False
         self._resumable_run_id: int | None = None
         self._previous_runs: dict[int, AnalysisRunSummary] = {}
+        self.coverage.changed.connect(self._update_readiness)
+        self.resume_coverage.changed.connect(self._update_readiness)
         self.configure_runs([])
         self.model_mode.currentIndexChanged.connect(self._model_mode_changed)
         self._update_model_controls()
         self.threshold.valueChanged.connect(self._threshold_changed)
-        self.models.valueChanged.connect(self._emit_settings)
+        self.models.valueChanged.connect(self._model_mode_changed)
         self.threads.valueChanged.connect(self._emit_settings)
         self.output.currentIndexChanged.connect(self._label_format_changed)
         self.segment_length.valueChanged.connect(self._emit_settings)
@@ -778,12 +785,16 @@ class AnalysisPage(QWidget):
         *,
         recording_directory: Path | None,
         recurse: bool,
-        species_count: int,
+        target_species: list[Species],
         editable: bool,
+        project_path: Path | None = None,
         project_directory: Path | None = None,
     ) -> None:
         self._loading = True
         self._analysis_scope = validate_scope(settings.get("scope", "canada"))
+        self._target_species = tuple(target_species)
+        self._project_path = project_path
+        species_count = len(target_species)
         defaults = self._default_settings
         self.threshold.setValue(float(settings.get("min_score", defaults["min_score"])))
         self.models.setValue(int(settings.get("max_models", defaults["max_models"])))
@@ -800,6 +811,7 @@ class AnalysisPage(QWidget):
         minimum = settings.get("min_label_length", defaults.get("min_label_length"))
         self.min_label_length.setValue(float(minimum) if minimum is not None else 0)
         regional = self._analysis_scope == "canada"
+        self.location_heading.setVisible(regional)
         self.location_button.setVisible(regional)
         self.location_summary.setVisible(regional)
         location = settings.get("location") if regional else None
@@ -815,7 +827,6 @@ class AnalysisPage(QWidget):
         for control in self.settings_controls:
             control.setEnabled(editable)
         self._update_label_controls()
-        self._update_model_controls()
 
         missing: list[str] = []
         if recording_directory is None:
@@ -847,8 +858,8 @@ class AnalysisPage(QWidget):
                 .replace("%1", str(recording_directory))
                 .replace("%2", directory_scope)
             )
+        self._update_model_controls()
         if not self._running:
-            self.run_button.setEnabled(self._scope_ready)
             self.import_button.setEnabled(self._import_ready)
 
     def current_settings(self) -> dict[str, object]:
@@ -872,7 +883,9 @@ class AnalysisPage(QWidget):
         self._resumable_run_id = run.id if run is not None else None
         self.resume_button.setVisible(run is not None)
         self.resume_explanation.setVisible(run is not None)
+        self.resume_coverage.reset()
         if run is None:
+            self._update_readiness()
             return
         self.resume_button.setText(self.tr("Resume run %1").replace("%1", str(run.id)))
         self.resume_button.setToolTip(
@@ -882,7 +895,23 @@ class AnalysisPage(QWidget):
                 "will be skipped."
             )
         )
-        self.resume_button.setEnabled(not self._running)
+        path = self._project_path
+        if path is None:
+            self.resume_button.setEnabled(not self._running)
+            return
+        root, openvino = self._data_root, self._uses_cpu_openvino
+        run_id = run.id
+
+        def check_resume():
+            database = ProjectDatabase(path)
+            return check_models(
+                root,
+                database.analysis.settings(run_id),
+                database.species.list_for_analysis_run(run_id),
+                openvino=openvino,
+            )
+
+        self.resume_coverage.check(0, check_resume)
 
     def configure_runs(
         self, runs: list[AnalysisRunSummary], selected_run_id: int | None = None
@@ -917,6 +946,7 @@ class AnalysisPage(QWidget):
         )
 
     def _set_activity_visible(self, visible: bool) -> None:
+        self._update_readiness()
         self.activity_heading.setVisible(visible)
         self.status.setVisible(visible)
         self.progress.setVisible(visible)
@@ -994,39 +1024,6 @@ class AnalysisPage(QWidget):
         self.max_label_length.setEnabled(self._editable and not fixed_length)
         self.max_label_length_label.setEnabled(self._editable and not fixed_length)
 
-    def _missing_model_files(self, families: tuple[str, ...]) -> set[str]:
-        if families == ("hawkears",):
-            return set()
-        config = get_config(data_root=self._data_root)
-        files = {
-            "birdcode": (
-                config.hawkears.birdcode_checkpoint,
-                ("checkpoint/best_model.pt", "checkpoint/labels.txt", "config.json"),
-            ),
-            "birdnet": (
-                config.hawkears.birdnet_checkpoint,
-                (BIRDNET_CHECKPOINT, BIRDNET_LABELS),
-            ),
-        }
-        return {
-            family
-            for family, (directory, names) in files.items()
-            if family in families
-            and not all((Path(directory) / name).is_file() for name in names)
-        }
-
-    def _model_file_issues(self, missing: set[str]) -> list[str]:
-        issues = []
-        if "birdcode" in missing:
-            issues.append(
-                self.tr("Install BirdCODE model files before running analysis.")
-            )
-        if "birdnet" in missing:
-            issues.append(
-                self.tr("Install BirdNET model files before running analysis.")
-            )
-        return issues
-
     def _update_model_controls(self) -> None:
         mode = str(self.model_mode.currentData())
         families = parse_model_mode(mode)
@@ -1040,13 +1037,41 @@ class AnalysisPage(QWidget):
                 else self.tr("CPU (PyTorch)")
             )
         self.inference_device.setText(device_name)
-        missing = self._missing_model_files(families)
+        targets = self._target_species
+        if not targets:
+            self.coverage.reset()
+            self._update_readiness()
+            return
+        settings = self.current_settings()
+        root, openvino = self._data_root, self._uses_cpu_openvino
+        self.coverage.check(
+            len(targets),
+            lambda: check_models(root, settings, targets, openvino=openvino),
+        )
+
+    def _update_readiness(self) -> None:
+        idle = not self._running
+        self.run_button.setEnabled(idle and self._scope_ready and self.coverage.ready)
+        self.resume_button.setEnabled(
+            idle
+            and self._resumable_run_id is not None
+            and (self._project_path is None or self.resume_coverage.ready)
+        )
+        missing = set()
+        for panel in (self.coverage, self.resume_coverage):
+            panel.setEnabled(idle)
+            if panel.result:
+                missing.update(panel.result.missing)
         for family, button in self.model_install_buttons.items():
             button.setVisible(family in missing)
-            button.setEnabled(self._editable and not self._running)
-        issues = self._model_file_issues(missing)
-        self.model_status.setText("\n".join(issues))
-        self.model_status.setVisible(bool(issues))
+            button.setEnabled(self._editable and idle)
+
+    def clear_checks(self) -> None:
+        self._project_path = None
+        self._target_species = ()
+        self.coverage.reset()
+        self.resume_coverage.reset()
+        self._update_readiness()
 
     def _model_mode_changed(self) -> None:
         if not self._loading:
@@ -1057,30 +1082,10 @@ class AnalysisPage(QWidget):
         dialog = SetupDialog(self._data_root, models=family, parent=self)
         dialog.exec()
         self._update_model_controls()
-
-    def check_model_requirements(self, mode: str) -> bool:
-        families = parse_model_mode(mode)
-        issues = self._model_file_issues(self._missing_model_files(families))
-        if (
-            "birdcode" in families
-            and importlib.util.find_spec("sound_event_detection") is None
-        ):
-            issues.append(
-                self.tr(
-                    "BirdCODE requires its optional Python runtime. In the Python environment "
-                    'used by this app, run: hawkears init --models birdcode --dest "%1"'
-                ).replace("%1", str(self._data_root))
-            )
-        if issues:
-            QMessageBox.warning(
-                self, self.tr("Model setup required"), "\n\n".join(issues)
-            )
-        return not issues
+        self._previous_run_changed()
 
     def _start_run(self) -> None:
-        if not self._scope_ready or self._running:
-            return
-        if not self.check_model_requirements(str(self.model_mode.currentData())):
+        if not self._scope_ready or self._running or not self.coverage.ready:
             return
         self._running = True
         self.activity_heading.setText(self.tr("Current activity · New run"))
@@ -1096,7 +1101,11 @@ class AnalysisPage(QWidget):
         self.run_requested.emit()
 
     def _start_resume(self) -> None:
-        if self._resumable_run_id is None or self._running:
+        if (
+            self._resumable_run_id is None
+            or not self.resume_button.isEnabled()
+            or self._running
+        ):
             return
         self._running = True
         self.activity_heading.setText(
@@ -1188,8 +1197,6 @@ class AnalysisPage(QWidget):
         self.status.setText(self.tr("Complete · %n detections", None, detection_count))
         self.cancel_button.setVisible(False)
         self.run_button.setText(self.tr("Start new run"))
-        self.run_button.setEnabled(self._scope_ready)
-        self.resume_button.setEnabled(self._resumable_run_id is not None)
         self.import_button.setEnabled(self._import_ready)
 
     def analysis_saving_results(self) -> None:
@@ -1218,8 +1225,6 @@ class AnalysisPage(QWidget):
         )
         self.cancel_button.setVisible(False)
         self.run_button.setText(self.tr("Start new run"))
-        self.run_button.setEnabled(self._scope_ready)
-        self.resume_button.setEnabled(self._resumable_run_id is not None)
         self.import_button.setEnabled(self._import_ready)
 
     def analysis_failed(self) -> None:
@@ -1229,8 +1234,6 @@ class AnalysisPage(QWidget):
         self.progress.setRange(0, 100)
         self.status.setText(self.tr("Analysis failed"))
         self.cancel_button.setVisible(False)
-        self.run_button.setEnabled(self._scope_ready)
-        self.resume_button.setEnabled(self._resumable_run_id is not None)
         self.import_button.setEnabled(self._import_ready)
 
     def analysis_cancelled(self, detection_count: int) -> None:
@@ -1244,8 +1247,6 @@ class AnalysisPage(QWidget):
         )
         self.cancel_button.setVisible(False)
         self.run_button.setText(self.tr("Start new run"))
-        self.run_button.setEnabled(self._scope_ready)
-        self.resume_button.setEnabled(self._resumable_run_id is not None)
         self.import_button.setEnabled(self._import_ready)
 
     def reset_run_status(self) -> None:
@@ -1258,8 +1259,6 @@ class AnalysisPage(QWidget):
         self.status.setText(self.tr("Not started"))
         self.cancel_button.setVisible(False)
         self.run_button.setText(self.tr("Start new run"))
-        self.run_button.setEnabled(self._scope_ready)
-        self.resume_button.setEnabled(self._resumable_run_id is not None)
         self.import_button.setEnabled(self._import_ready)
 
     @property
@@ -3727,6 +3726,7 @@ class MainWindow(QMainWindow):
         self.project_page.recording_scope_changed.connect(self._save_recording_scope)
         self.project_page.edit_species_requested.connect(self._edit_species)
         self.analysis_page.settings_changed.connect(self._save_analysis_settings)
+        self.analysis_page.coverage.remove_requested.connect(self._remove_unsupported)
         self.analysis_page.results_requested.connect(self._view_analysis_results)
         self.analysis_page.manage_run_requested.connect(self._manage_analysis_runs)
         self.analysis_page.run_requested.connect(self._start_analysis)
@@ -3974,6 +3974,14 @@ class MainWindow(QMainWindow):
                 self.tr("Analyze"),
                 self.tr(
                     "<h2>Run inference</h2>"
+                    "<p><b>Models</b> selects HawkEars, BirdCODE, BirdNET or a combination. "
+                    "The coverage summary counts target species supported by at least one "
+                    "selected model with a positive weight. Choose <b>View species</b> "
+                    "to inspect unsupported targets. Change models or confirm removal "
+                    "from the project selection. Previous runs keep their original targets.</p>"
+                    "<p>Use the install buttons for missing model files. "
+                    "<b>View details</b> explains setup issues, including the separate "
+                    "BirdCODE runtime. Resume checks the saved models and species.</p>"
                     "<p><b>Minimum score</b> excludes lower-confidence detections.</p>"
                     "<p><b>HawkEars models</b> selects 1 to 4 models for the HawkEars ensemble. Using more "
                     "models improves accuracy, but takes longer and uses more memory.</p>"
@@ -4338,7 +4346,8 @@ class MainWindow(QMainWindow):
             analysis_settings(project.analysis_settings_json),
             recording_directory=recording_directory,
             recurse=project.recurse,
-            species_count=len(target_species),
+            target_species=target_species,
+            project_path=self._database.path,
             editable=True,
             project_directory=self._database.path.parent,
         )
@@ -4396,12 +4405,6 @@ class MainWindow(QMainWindow):
         recording_directory = project.resolved_recording_directory(self._database.path)
         species = self._database.species.list_for_analysis_run(run_id)
         if recording_directory is None or not species:
-            self.analysis_page.analysis_failed()
-            return
-        settings = self._database.analysis.settings(run_id)
-        if not self.analysis_page.check_model_requirements(
-            str(settings.get("model_mode", "hawkears"))
-        ):
             self.analysis_page.analysis_failed()
             return
         runner = AnalysisRunner(
@@ -4523,6 +4526,21 @@ class MainWindow(QMainWindow):
         self._analysis_runner = None
         self._temperature_panel.end_analysis()
 
+    def _remove_unsupported(self, unsupported: tuple[Species, ...]) -> None:
+        if self._database is None or self.analysis_page.is_running:
+            return
+        try:
+            ids = {item.id for item in unsupported}
+            selected = self._database.species.list_project_species()
+            remaining = [item.id for item in selected if item.id not in ids]
+            if remaining:
+                self._database.species.set_project_species(remaining)
+        except sqlite3.DatabaseError as error:
+            QMessageBox.critical(
+                self, self.tr("Could not update target species"), str(error)
+            )
+        self._load_recording_scope()
+
     def _edit_species(self) -> None:
         if self._database is None:
             return
@@ -4563,6 +4581,7 @@ class MainWindow(QMainWindow):
         self._project_open = False
         self.close_project_action.setEnabled(False)
         self._database = None
+        self.analysis_page.clear_checks()
         self.setWindowTitle("HawkEars")
         self.project_chip.setText(self.tr("NO PROJECT\nCreate or open…"))
         self.project_page.configure_recording_scope(
@@ -5683,6 +5702,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._results_filter_timer.stop()
+        self.analysis_page.coverage.shutdown()
+        self.analysis_page.resume_coverage.shutdown()
         self._results_loader.shutdown()
         self.review_page.spectrogram.shutdown()
         self.review_page.cleanup_playback_file()

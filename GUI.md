@@ -42,12 +42,17 @@ Each analysis run stores a snapshot of its settings and target species, so you c
 The Analyze page provides the main inference settings:
 
 * **Minimum score** excludes detections below the specified score.
-* **Ensemble models** controls how many neural networks are used. More models generally improve accuracy but take longer.
+* **Models** selects HawkEars, BirdCODE, BirdNET or any combination of the three.
+* **HawkEars models** selects one to four networks when HawkEars is included. More models generally improve accuracy but take longer.
 * **Worker threads** controls how many recordings are processed at the same time. Increasing this value can improve throughput, but also increases memory use.
 * **Label format** selects variable-length or fixed-length labels.
 * **Fixed segment length** when fixed-length labels are selected.
 * **Minimum variable label length** to filter out very short labels when variable-length labels are used. Labels may be as short as .25 seconds, and in some cases labels that short have an above-average false positive rate.
 * **Maximum variable label length** to limit the length of variable-length labels. Longer labels are split, not filtered out.
+
+Before a new run, HawkEars checks the installed models against your target species. Each species needs at least one selected model with a positive weight. Adding a model can change the weights. Choose **View species** to see unsupported targets, then change models or confirm their removal from the project selection. Previous runs retain their original species and settings. Resume checks those saved selections separately.
+
+Use **Install BirdNET** or **Install BirdCODE** for missing model files. BirdCODE also requires its patched Python runtime. Choose **View details** for setup instructions and **Check again** after a repair. You can still import results while a model is unavailable.
 
 Location and date information enables geographic occurrence filtering and location-specific heuristics. You can provide one location for all recordings using coordinates or an eBird region, or use a CSV file with per-recording values. The CSV file must include `filename`, `latitude`, `longitude` and `recording_date` columns.
 

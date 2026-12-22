@@ -42,6 +42,7 @@ from hawkears.core.model_modes import (
     regional_class_rows,
     regional_birdcode_mapping,
     scale_scores,
+    supported_codes,
 )
 
 logger = logging.getLogger(__name__)
@@ -156,34 +157,21 @@ class Analyzer:
         manager = self.class_mgr
         if not manager.include_set:
             return
-        codes = sorted(manager.explicit_codes)
-        weights = family_weights(self.model_families, codes, self._weight_overrides)
-        supported = set()
-        for i, family in enumerate(self.model_families):
-            if family == "birdnet":
-                covered = self._birdnet_snapshot[3].keys()
-            elif family == "birdcode":
-                entries = self._birdcode_mapping["classes"]
-                covered = {
-                    code for code in codes if entries.get(code, {}).get("enabled")
-                }
-            elif self.global_catalog:
-                # The installed checkpoint may not contain every mapped source.
-                source_codes = [row[1] for row in checkpoint_class_rows(self.cfg)]
-                projection = self.global_catalog.projection(source_codes)
-                covered = {
-                    code
-                    for code in codes
-                    if projection.coverage[self.global_catalog.indices[code]]
-                }
-            else:
-                # In Canada the class manager itself comes from the HE checkpoint.
-                covered = manager.explicit_codes
-            supported.update(
-                code
-                for j, code in enumerate(codes)
-                if code in covered and (weights is None or weights[i][j] > 0)
-            )
+        families = self.model_families
+        hawkears_codes = manager.explicit_codes
+        if self.global_catalog and "hawkears" in families:
+            hawkears_codes = [row[1] for row in checkpoint_class_rows(self.cfg)]
+        supported = supported_codes(
+            families,
+            manager.explicit_codes,
+            self._weight_overrides,
+            hawkears_codes=hawkears_codes,
+            birdcode_mapping=self._birdcode_mapping if "birdcode" in families else None,
+            birdnet_codes=(
+                self._birdnet_snapshot[3].keys() if "birdnet" in families else ()
+            ),
+            global_catalog=self.global_catalog,
+        )
 
         problems = []
         unsupported = manager.explicit_codes - supported

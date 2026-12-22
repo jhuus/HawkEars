@@ -147,12 +147,14 @@ def validate_birdnet_snapshot(checkpoint, labels_path, mapping):
     return len(labels), indices
 
 
+def regional_birdnet_mapping(cfg):
+    path = _local_or_packaged(cfg.hawkears.birdnet_mapping_file, "birdnet-mapping.json")
+    return json.loads(path.read_bytes())
+
+
 def prepare_birdnet(cfg, mapping=None):
     if mapping is None:
-        path = _local_or_packaged(
-            cfg.hawkears.birdnet_mapping_file, "birdnet-mapping.json"
-        )
-        mapping = json.loads(path.read_bytes())
+        mapping = regional_birdnet_mapping(cfg)
     if mapping["format_version"] != 1:
         raise InferenceError("Unsupported BirdNET mapping format")
     directory = Path(cfg.hawkears.birdnet_checkpoint)
@@ -277,6 +279,44 @@ def family_weights(families, codes, weights_by_code):
         )
         for family in families
     ]
+
+
+def supported_codes(
+    families,
+    codes,
+    overrides,
+    *,
+    hawkears_codes=(),
+    birdcode_mapping=None,
+    birdnet_codes=(),
+    global_catalog=None,
+) -> set[str]:
+    """Return requested classes with at least one mapped, positive-weight vote."""
+    codes = sorted(codes)
+    weights = family_weights(families, codes, overrides)
+    supported: set[str] = set()
+    for i, family in enumerate(families):
+        if family == "birdnet":
+            covered = birdnet_codes
+        elif family == "birdcode":
+            entries = birdcode_mapping["classes"]
+            covered = {code for code in codes if entries.get(code, {}).get("enabled")}
+        elif global_catalog is not None:
+            projection = global_catalog.projection(hawkears_codes)
+            covered = {
+                code
+                for code in codes
+                if code in global_catalog.indices
+                and projection.coverage[global_catalog.indices[code]]
+            }
+        else:
+            covered = set(hawkears_codes)
+        supported.update(
+            code
+            for j, code in enumerate(codes)
+            if code in covered and (weights is None or weights[i][j] > 0)
+        )
+    return supported
 
 
 def combine_scores(maps, *, weights=None, first_frame=0):

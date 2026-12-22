@@ -18,6 +18,8 @@ from hawkears.gui.database.records import (
     ResumableAnalysisRun,
     ReviewVerdict,
     SpeciesDefinition,
+    Species,
+    SpeciesSource,
 )
 from hawkears.core.app_paths import ApplicationPaths
 from hawkears.gui.services.spectrogram import ReviewSpectrogram
@@ -98,7 +100,7 @@ def test_analysis_page_uses_device_defaults_for_unset_project_settings(
         {},
         recording_directory=None,
         recurse=False,
-        species_count=0,
+        target_species=[],
         editable=True,
     )
 
@@ -167,7 +169,7 @@ def test_analysis_page_defaults_to_four_models_for_cuda(tmp_path: Path, monkeypa
             {"max_models": count},
             recording_directory=None,
             recurse=False,
-            species_count=0,
+            target_species=[],
             editable=True,
         )
         assert page.current_settings()["max_models"] == count
@@ -193,7 +195,7 @@ def test_zero_threshold_forces_fixed_length_labels(tmp_path: Path, monkeypatch):
         {"min_score": 0.7, "segment_len": None},
         recording_directory=None,
         recurse=False,
-        species_count=1,
+        target_species=[Species(1, "Marsh Wren", SpeciesSource.HAWKEARS)],
         editable=True,
     )
 
@@ -234,7 +236,7 @@ def test_analysis_page_saves_variable_label_length_limits(tmp_path: Path, monkey
         {"min_label_length": 0.5, "max_label_length": 3.0},
         recording_directory=None,
         recurse=False,
-        species_count=1,
+        target_species=[Species(1, "Marsh Wren", SpeciesSource.HAWKEARS)],
         editable=True,
     )
 
@@ -272,7 +274,7 @@ def test_configured_zero_threshold_overrides_variable_labels(
         {"min_score": 0.0, "segment_len": None},
         recording_directory=None,
         recurse=False,
-        species_count=1,
+        target_species=[Species(1, "Marsh Wren", SpeciesSource.HAWKEARS)],
         editable=True,
     )
 
@@ -855,64 +857,66 @@ def test_analysis_page_restores_model_selection_and_offers_missing_install(
 ):
     app = QApplication.instance() or QApplication([])
     page = AnalysisPage(ApplicationPaths(tmp_path))
+    from hawkears.gui.services.model_coverage import ModelCheck
+
+    installed = set()
+
+    def check(root, settings, targets, **kwargs):
+        families = set(settings["model_mode"].split("+"))
+        return ModelCheck(
+            missing=frozenset(families - installed - {"hawkears"}),
+            runtime_error="No runtime" if "birdcode" in families else "",
+        )
+
+    def wait_for_check():
+        for _ in range(200):
+            if page.coverage.result is not None:
+                return
+            QTest.qWait(10)
+        pytest.fail("Model check did not complete")
+
+    monkeypatch.setattr(main_window, "check_models", check)
     page.configure(
         {"model_mode": "birdcode+birdnet"},
         recording_directory=tmp_path,
         recurse=False,
-        species_count=1,
+        target_species=[Species(1, "Marsh Wren", SpeciesSource.HAWKEARS)],
         editable=True,
     )
+    wait_for_check()
     assert page.current_settings()["model_mode"] == "birdcode+birdnet"
     assert not page.models.isEnabled()
     assert not page.model_install_buttons["birdcode"].isHidden()
     assert not page.model_install_buttons["birdnet"].isHidden()
+    assert not page.run_button.isEnabled()
+    assert page.import_button.isEnabled()
 
     page.model_mode.setCurrentIndex(page.model_mode.findData("hawkears+birdnet"))
-    assert page.current_settings()["model_mode"] == "hawkears+birdnet"
+    wait_for_check()
     assert page.models.isEnabled()
     assert page.model_install_buttons["birdcode"].isHidden()
     assert not page.model_install_buttons["birdnet"].isHidden()
-
-    find_spec = main_window.importlib.util.find_spec
-    monkeypatch.setattr(
-        main_window.importlib.util,
-        "find_spec",
-        lambda name: None if name == "sound_event_detection" else find_spec(name),
-    )
     page.model_mode.setCurrentIndex(page.model_mode.findData("birdcode"))
-    assert (
-        page.model_status.text()
-        == "Install BirdCODE model files before running analysis."
-    )
+    wait_for_check()
 
     class InstallDialog:
         def __init__(self, directory, *, models, parent):
             assert models == "birdcode"
-            self.checkpoint = directory / "data" / "ckpt-birdcode"
+            assert directory == tmp_path
 
         def exec(self):
-            (self.checkpoint / "checkpoint").mkdir(parents=True)
-            for name in (
-                "config.json",
-                "checkpoint/best_model.pt",
-                "checkpoint/labels.txt",
-            ):
-                (self.checkpoint / name).touch()
+            installed.add("birdcode")
 
     monkeypatch.setattr(main_window, "SetupDialog", InstallDialog)
     page.model_install_buttons["birdcode"].click()
+    wait_for_check()
     assert page.model_install_buttons["birdcode"].isHidden()
-    assert page.model_status.isHidden()
-    assert not page.model_status.text()
-
-    warnings = []
-    monkeypatch.setattr(
-        main_window.QMessageBox,
-        "warning",
-        lambda _, title, message: warnings.append(message),
-    )
-    assert not page.check_model_requirements("birdcode")
-    assert "BirdCODE requires its optional Python runtime." in warnings[0]
+    assert "Python runtime" in page.coverage.summary.text()
+    assert not page.run_button.isEnabled()
+    page.model_mode.setCurrentIndex(page.model_mode.findData("hawkears"))
+    wait_for_check()
+    assert page.run_button.isEnabled()
+    assert "1 of 1" in page.coverage.summary.text()
     page.close()
     app.processEvents()
 
