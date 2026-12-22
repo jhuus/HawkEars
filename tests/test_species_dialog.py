@@ -14,9 +14,9 @@ from hawkears.core.app_paths import ApplicationPaths
 from hawkears.gui.database import ProjectDatabase
 from hawkears.gui.services.class_catalog import load_class_catalog, load_global_catalog
 from hawkears.gui.services.species_selection import (
-    is_bird,
     match_species,
     read_species_list,
+    species_class,
 )
 from hawkears.gui.ui.main_window import MainWindow
 from hawkears.gui.ui.species_dialog import SpeciesDialog
@@ -124,7 +124,7 @@ def test_filters_and_bulk_selection_preserve_hidden_targets(app, world, tmp_path
         dialog.clear_visible.click()
         assert dialog.model.selected == {"birdnet:BN-15"}
         dialog.search.clear()
-        dialog.birds_only.click()
+        dialog.group_filter.setCurrentIndex(dialog.group_filter.findData("Aves"))
         assert dialog.proxy.rowCount() == 9838
         dialog.select_supported.click()
         assert len(dialog.model.selected) == 8921
@@ -148,9 +148,50 @@ def test_filters_and_bulk_selection_preserve_hidden_targets(app, world, tmp_path
         dialog.close()
 
 
+@pytest.mark.parametrize(
+    "scope,counts",
+    [("canada", [431, 383, 15, 33]), ("global", [11560, 9838, 647, 349])],
+)
+def test_group_filter_and_hidden_selections(app, canada, world, scope, counts):
+    dialog = SpeciesDialog(
+        world if scope == "global" else canada, set(), settings={"scope": scope}
+    )
+    try:
+        group = dialog.group_filter
+        assert [group.itemText(i) for i in range(group.count())] == [
+            "All",
+            "Birds only",
+            "Amphibians only",
+            "Mammals only",
+        ]
+        assert group.currentIndex() == 0
+        for index, count in enumerate(counts):
+            group.setCurrentIndex(index)
+            assert dialog.proxy.rowCount() == count
+        dialog.search.setText("White-tailed Deer")
+        assert dialog.proxy.rowCount() == 1
+        dialog.select_visible.click()
+        group.setCurrentIndex(2)
+        assert dialog.proxy.rowCount() == 0
+        dialog.search.setText("Wood Frog")
+        assert dialog.proxy.rowCount() == 1
+        dialog.select_visible.click()
+        dialog.search.clear()
+        dialog.selected_only.click()
+        assert dialog.proxy.rowCount() == 1
+        dialog.clear_visible.click()
+        group.setCurrentIndex(0)
+        assert dialog.proxy.rowCount() == 1
+        assert [item.common_name for item in dialog.selected_definitions()] == [
+            "White-tailed Deer"
+        ]
+    finally:
+        dialog.close()
+
+
 def test_bird_classification_accounts_for_catalog_errors(world, canada):
-    assert sum(map(is_bird, canada)) == 383
-    birds = {item.common_name for item in world if is_bird(item)}
+    assert sum(species_class(item) == "Aves" for item in canada) == 383
+    birds = {item.common_name for item in world if species_class(item) == "Aves"}
     assert {
         "Mountain Plover",
         "Chestnut-banded Plover",
@@ -234,7 +275,7 @@ def test_canadian_alternate_codes_match_cli(canada):
     manager = ClassManager(
         cfg, include_names=[], class_rows=regional_class_rows(cfg), apply_taxonomy=False
     )
-    nonbirds = [item for item in canada if not is_bird(item)]
+    nonbirds = [item for item in canada if species_class(item) != "Aves"]
     assert len(nonbirds) == 48
     assert all(item.ebird_code == item.species_code for item in nonbirds)
     for item in canada:

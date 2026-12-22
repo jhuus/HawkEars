@@ -36,9 +36,9 @@ from hawkears.gui.database.records import Species, SpeciesDefinition
 from hawkears.gui.services.model_coverage import check_models
 from hawkears.gui.services.species_selection import (
     identifiers,
-    is_bird,
     match_species,
     read_species_list,
+    species_class,
 )
 
 
@@ -64,7 +64,7 @@ class SpeciesModel(QAbstractTableModel):
             for code in identifiers(item)[2:]
             if code
         }
-        self.birds = [is_bird(item) for item in self.items]
+        self.classes = [species_class(item) for item in self.items]
         self.unsupported: set[str] | None = None
         self.headers = (
             self.tr("Common name"),
@@ -169,7 +169,7 @@ class SpeciesFilter(QSortFilterProxyModel):
         super().__init__(parent)
         self.source = source
         self.query = ""
-        self.birds_only = False
+        self.species_class: str | None = None
         self.selected_only = False
         self.coverage = "all"
         self.setDynamicSortFilter(False)
@@ -178,7 +178,7 @@ class SpeciesFilter(QSortFilterProxyModel):
     def filterAcceptsRow(self, row, parent):
         model = self.source
         key = model.keys[row]
-        if self.birds_only and not model.birds[row]:
+        if self.species_class and model.classes[row] != self.species_class:
             return False
         if self.selected_only and key not in model.selected:
             return False
@@ -254,9 +254,16 @@ class SpeciesDialog(QDialog):
             )
         )
         search_row.addWidget(self.search, 1)
-        self.birds_only = QCheckBox(self.tr("Birds only"))
+        group_label = QLabel(self.tr("Group"))
+        self.group_filter = QComboBox()
+        group_label.setBuddy(self.group_filter)
+        self.group_filter.addItem(self.tr("All"), None)
+        self.group_filter.addItem(self.tr("Birds only"), "Aves")
+        self.group_filter.addItem(self.tr("Amphibians only"), "Amphibia")
+        self.group_filter.addItem(self.tr("Mammals only"), "Mammalia")
         self.selected_only = QCheckBox(self.tr("Selected only"))
-        search_row.addWidget(self.birds_only)
+        search_row.addWidget(group_label)
+        search_row.addWidget(self.group_filter)
         search_row.addWidget(self.selected_only)
         layout.addLayout(search_row)
 
@@ -331,7 +338,7 @@ class SpeciesDialog(QDialog):
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
         self.search.textChanged.connect(self._filter_rows)
-        self.birds_only.toggled.connect(self._filter_rows)
+        self.group_filter.currentIndexChanged.connect(self._filter_rows)
         self.selected_only.toggled.connect(self._filter_rows)
         self.coverage_filter.currentIndexChanged.connect(self._filter_rows)
         self.preview_mode.currentIndexChanged.connect(self._preview)
@@ -351,7 +358,7 @@ class SpeciesDialog(QDialog):
 
     def _filter_rows(self) -> None:
         self.proxy.query = self.search.text().strip().casefold()
-        self.proxy.birds_only = self.birds_only.isChecked()
+        self.proxy.species_class = self.group_filter.currentData()
         self.proxy.selected_only = self.selected_only.isChecked()
         self.proxy.coverage = self.coverage_filter.currentData()
         self.proxy.invalidateFilter()

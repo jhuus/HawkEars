@@ -4069,6 +4069,7 @@ class MainWindow(QMainWindow):
                     "After a run, create another project to reuse the same recordings in a different scope.</p>"
                     "<h3>Target species</h3>"
                     "<p>Search by common or scientific name, species code, eBird code or BirdNET ID. "
+                    "Use Group to show all targets or only birds, amphibians or mammals. "
                     "Preview model coverage here and choose the actual models on Analyze. "
                     "Select supported adds only supported species matching the current filters. "
                     "Clearing visible rows preserves hidden selections.</p>"

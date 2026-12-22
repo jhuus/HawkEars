@@ -38,9 +38,9 @@ Create or open a project from the Welcome page, File menu or project menu in the
 
 Changing scope clears the species selection and location settings. The recording directory and subdirectory setting stay in place. Once the project contains runs or detections, the scope is locked. Use the adjacent new-project button to start in the other scope with the same recording directory.
 
-**Edit species** lets you search by common or scientific name, species code, eBird code or global BirdNET ID. Complete codes take precedence over partial matches. Use **Birds only**, **Selected only** and the coverage filter together to narrow the list. **Select visible**, **Select supported** and **Clear visible** apply to the filtered rows and preserve hidden selections. Preview coverage for any model combination, including optional models before installation. Choose the models to run on **Analyze**.
+**Edit species** lets you search by common or scientific name, species code, eBird code or global BirdNET ID. Complete codes take precedence over partial matches. Choose **All**, **Birds only**, **Amphibians only** or **Mammals only** under **Group**. Combine this with **Selected only** and the coverage filter to narrow the list. **All** includes other global classes such as insects and reptiles. **Select visible**, **Select supported** and **Clear visible** apply to the filtered rows and preserve hidden selections. Preview coverage for any model combination, including optional models before installation. Choose the models to run on **Analyze**.
 
-For a first global survey, choose **Global**, open **Edit species**, preview **BirdNET** and enable **Birds only**. Click **Select supported** and **Save**. Choose the recordings directory, then select **BirdNET** on **Analyze**. To include non-bird classes, clear **Birds only** before selecting targets.
+For a first global survey, choose **Global**, open **Edit species**, preview **BirdNET** and choose **Birds only** under **Group**. Click **Select supported** and **Save**. Choose the recordings directory, then select **BirdNET** on **Analyze**. To include non-bird classes, choose **All** before selecting targets.
 
 ![Filtering the worldwide catalog and previewing coverage](images/GUI-SpeciesDialog.png)
 

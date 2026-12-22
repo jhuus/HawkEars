@@ -9,29 +9,34 @@ from hawkears.gui.database.records import SpeciesDefinition
 
 
 @lru_cache(maxsize=1)
-def global_bird_keys() -> frozenset[str]:
+def _global_classes() -> dict[str, str]:
     from hawkears.core.global_scope import resource
 
     # BirdNET's source class disagrees with eBird for these four birds.
     # See region-data/global/README.md. Keep the original catalog unchanged.
     exceptions = {"BN-767", "BN-768", "BN-4442", "BN-10203"}
     with resource("classes.csv").open("r", encoding="utf-8") as stream:
-        return frozenset(
-            "birdnet:" + row["Code"]
+        return {
+            f"birdnet:{row['Code']}": (
+                "Aves" if row["AltCode"] or row["Code"] in exceptions else row["Class"]
+            )
             for row in csv.DictReader(stream)
-            if row["Class"] == "Aves" or row["AltCode"] or row["Code"] in exceptions
-        )
+        }
 
 
-def is_bird(item: SpeciesDefinition) -> bool:
+def species_class(item: SpeciesDefinition) -> str | None:
     if item.canonical_key.startswith("birdnet:"):
-        return item.canonical_key in global_bird_keys()
-    # Mammals and amphibians repeat the Canadian code in the alternate
-    # column. Domestic Rooster follows that convention but is a bird.
+        return _global_classes().get(item.canonical_key)
     code = item.canonical_key.removeprefix("hawkears:")
-    return code == "Rooster" or bool(
-        item.ebird_code and item.ebird_code not in (code, item.species_code)
-    )
+    if code.startswith(("FROG-", "TOAD-")):
+        return "Amphibia"
+    # Canadian mammals repeat their species code in the alternate column.
+    # Rooster is the only bird that follows the same convention.
+    if code == "Rooster":
+        return "Aves"
+    if not item.ebird_code:
+        return None
+    return "Mammalia" if item.ebird_code in (code, item.species_code) else "Aves"
 
 
 def identifiers(item: SpeciesDefinition) -> tuple[str, ...]:
