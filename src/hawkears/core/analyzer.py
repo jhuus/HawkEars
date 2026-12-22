@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import threading
+from time import perf_counter
 from typing import Callable, Collection, Mapping, Optional, Sequence
 
 import numpy as np
@@ -85,6 +86,9 @@ class Analyzer:
     model_mode = "hawkears"
     model_families = ("hawkears",)
     _hawk_platt = (1.0, 0.0, 1e-7)
+    inference_started_at: float | None = None
+    inference_finished_at: float | None = None
+    audio_seconds = 0.0
 
     def __init__(
         self,
@@ -238,6 +242,19 @@ class Analyzer:
             result[i % n].append(item)
         return result
 
+    def _start_inference(self) -> None:
+        # Wait for asynchronous model transfers before releasing the workers.
+        device = util.get_device()
+        if device.startswith("cuda"):
+            import torch
+
+            torch.cuda.synchronize(device)
+        elif device == "mps":
+            import torch
+
+            torch.mps.synchronize()
+        self.inference_started_at = perf_counter()
+
     def _process_recordings(
         self,
         recording_paths,
@@ -334,6 +351,9 @@ class Analyzer:
                 if not frames_only
                 else None
             )
+
+        if worker_models is None:
+            self._start_inference()
 
         # Initial_start_times is a list of seed values for the spectrogram start times.
         # For example, suppose initial_start_times = [0, 1.0, 2.0] with 3 models.
@@ -528,6 +548,15 @@ class Analyzer:
                 self._recording_finished(recording_path, progress_callback)
                 continue
 
+            # Count each input once, before low-band processing resamples it.
+            # Standalone external backends expose a recording-relative frame grid.
+            duration_sec = (
+                predictor.audio.seconds()
+                if predictor is not None
+                else len(frame_map) / self.cfg.train.sed_fps
+            )
+            audio_seconds = max(0.0, duration_sec - start_seconds)
+
             if not external and not projection and self._hawk_platt[:2] != (1.0, 0.0):
                 frame_map = scale_scores(frame_map, self._hawk_platt)
                 if coverage is not None:
@@ -554,7 +583,9 @@ class Analyzer:
                 if frames_only:
                     if progress is not None:
                         progress.advance(task_id, file_sizes.get(recording_path, 0))
-                    self._recording_finished(recording_path, progress_callback)
+                    self._recording_finished(
+                        recording_path, progress_callback, audio_seconds
+                    )
                     continue
 
             if heuristics_manager is not None and len(frame_map):
@@ -652,7 +683,7 @@ class Analyzer:
 
             if progress is not None:
                 progress.advance(task_id, file_sizes.get(recording_path, 0))
-            self._recording_finished(recording_path, progress_callback)
+            self._recording_finished(recording_path, progress_callback, audio_seconds)
 
             if top:
                 break
@@ -718,11 +749,15 @@ class Analyzer:
                 yaml.safe_dump(metadata, sort_keys=False), encoding="utf-8"
             )
 
-    def _recording_finished(self, recording_path, progress_callback) -> None:
-        if progress_callback is None:
-            return
+    def _recording_finished(
+        self, recording_path, progress_callback, audio_seconds=0.0
+    ) -> None:
         with self._progress_lock:
+            self.audio_seconds += audio_seconds
+            self.inference_finished_at = perf_counter()
             self._completed_recordings += 1
+            if progress_callback is None:
+                return
             progress_callback(
                 AnalysisProgress(
                     completed=self._completed_recordings,
@@ -1106,6 +1141,9 @@ class Analyzer:
         self.dataframes = []
         self.rarities_dataframes = []
         self.result_dataframes = []
+        self.inference_started_at = None
+        self.inference_finished_at = None
+        self.audio_seconds = 0.0
         self._completed_recordings = 0
         self._total_recordings = len(recording_paths)
         if progress_callback is not None:
@@ -1174,11 +1212,9 @@ class Analyzer:
                 )
             elif num_threads > 1:
                 recordings_per_thread = self._split_list(recording_paths, num_threads)
-                worker_models = (
-                    WorkerModelCache(num_threads)
-                    if util.get_device().startswith("cuda")
-                    else None
-                )
+                # All devices share the same start boundary. Model cloning
+                # remains CUDA-only inside Predictor._load_models.
+                worker_models = WorkerModelCache(num_threads, self._start_inference)
                 with ThreadPoolExecutor(max_workers=num_threads) as executor:
                     try:
                         futures = [
@@ -1212,8 +1248,7 @@ class Analyzer:
                                 _, pending = wait(pending, timeout=0.1)
                     except BaseException as error:
                         stop_workers.set()
-                        if worker_models is not None:
-                            worker_models.abort(error)
+                        worker_models.abort(error)
                         raise
 
         for future in futures:

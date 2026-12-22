@@ -329,6 +329,15 @@ The following are "flag" options, which are used with no corresponding parameter
 * `--help`
     * Show command usage and available options, then exit.
 
+### Timing analysis runs
+
+Unless `--quiet` is set, `hawkears analyze` reports four measurements for a successful run.
+
+- **Initialization time** covers analyzer setup, file discovery and loading models on all workers.
+- **Inference time** measures wall-clock time from when all workers are ready until the last recording finishes. It includes decoding, preprocessing, model execution, heuristics and per-recording output. First-use work such as lazy compilation is included.
+- **Processing speed** divides the audio seconds analyzed by inference seconds. A speed of 100x means one second of wall time per 100 seconds of audio. Each recording counts once, even in combined mode. Skipped files and audio before `--start` are excluded. Standalone BirdCODE and BirdNET durations are rounded to the frame grid.
+- **Elapsed time** covers initialization, inference and final work such as writing the combined CSV. It excludes Python startup and initial command-line parsing.
+
 ## Configuration
 HawkEars is based on [BriteKit](https://github.com/jhuus/BriteKit/) and extends its [YAML](https://yaml.org/)-based configuration system. The `analyze` command reads `yaml/default.yaml` from the working directory, falling back to the [packaged defaults](install/canada/yaml/default.yaml). It then applies [CPU overrides](install/canada/yaml/default-cpu.yaml) for CPU inference or [Apple Metal overrides](install/canada/yaml/default-mps.yaml) for Metal inference, again preferring files in the working directory.
 

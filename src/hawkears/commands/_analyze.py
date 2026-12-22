@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import signal
 import threading
-import time
+from time import perf_counter
 from typing import Callable, Collection, Mapping, Optional, Sequence
 
 import click
@@ -324,7 +324,7 @@ def analyze(
         if uses_hawkears and cfg.infer.max_models is None:
             cfg.infer.max_models = min(4, available_models)
 
-        start_time = time.time()
+        start_time = perf_counter()
         analyzer = (
             Analyzer(cfg, include_names, scope=scope)
             if scope == "global"
@@ -395,8 +395,22 @@ def analyze(
         )
 
         if not quiet:
-            elapsed_time = util.format_elapsed_time(start_time, time.time())
-            logging.info(f"\nElapsed time = {elapsed_time}")
+            elapsed = perf_counter() - start_time
+            started = analyzer.inference_started_at
+            finished = analyzer.inference_finished_at
+            if started is not None and finished is not None:
+                inference = finished - started
+                logging.info(
+                    "\nInitialization time = %.2f seconds", started - start_time
+                )
+                logging.info("Inference time = %.2f seconds", inference)
+                if inference > 0 and analyzer.audio_seconds > 0:
+                    logging.info(
+                        "Processing speed = %.2fx real time (%.2f seconds of audio)",
+                        analyzer.audio_seconds / inference,
+                        analyzer.audio_seconds,
+                    )
+            logging.info("Elapsed time = %.2f seconds", elapsed)
         return result
     except (InferenceError, ValueError) as e:
         if raise_errors:

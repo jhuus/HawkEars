@@ -1,4 +1,4 @@
-"""Clone checkpoint models for the CUDA workers of one analysis run."""
+"""Coordinate analysis worker startup and clone CUDA checkpoint models."""
 
 from concurrent.futures import Future
 from contextlib import contextmanager
@@ -7,7 +7,7 @@ from copy import deepcopy
 import logging
 from pathlib import Path
 import threading
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from britekit import Predictor as BriteKitPredictor
 
@@ -19,13 +19,19 @@ _CLASS_METADATA = ("class_names", "class_codes", "class_alt_names", "class_alt_c
 
 
 class WorkerModelCache:
-    def __init__(self, workers: int):
+    def __init__(self, workers: int, on_ready: Callable[[], None] | None = None):
         self._lock = threading.Lock()
         self._sources: dict[tuple[Path, str, int | None], Future[Predictor]] = {}
         self._failure: BaseException | None = None
+
         # Keep source models idle until all copies are ready. The source models
         # become ordinary worker models once startup finishes.
-        self._ready = threading.Barrier(workers, action=self._sources.clear)
+        def ready():
+            self._sources.clear()
+            if on_ready is not None:
+                on_ready()
+
+        self._ready = threading.Barrier(workers, action=ready)
 
     def abort(self, error: BaseException) -> None:
         with self._lock:

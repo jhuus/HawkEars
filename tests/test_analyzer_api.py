@@ -515,3 +515,86 @@ def test_default_ensemble_size(tmp_path, monkeypatch, device, expected):
             input_path=str(tmp_path), data_root=tmp_path, quiet=True, raise_errors=True
         )
         assert analyzer.call_args.args[0].infer.max_models == expected
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_timing_starts_after_workers_load_and_counts_each_recording_once(
+    tmp_path, monkeypatch, workers
+):
+    from hawkears.core import analyzer as module
+    from hawkears.core.config import HawkEarsBaseConfig
+
+    loaded = []
+    ticks = iter([10.0, 11.0, 12.5])
+    monkeypatch.setattr(module, "perf_counter", lambda: next(ticks))
+    monkeypatch.setattr(module.util, "get_device", lambda: "cpu")
+
+    class FakePredictor:
+        def __init__(self, *args, **kwargs):
+            self.audio = SimpleNamespace(load_error=None, seconds=lambda: 600.0)
+            self.class_codes = ["RUGR"]
+            self.cfg = cfg
+            loaded.append(self)
+
+        def get_overlapping_scores(self, path, starts, **kwargs):
+            assert len(loaded) == workers
+            assert analyzer.inference_started_at == 10.0
+            return np.zeros((4, 1)), np.ones(4, dtype=bool)
+
+        def save_manifest(self, path):
+            pass
+
+    monkeypatch.setattr(module, "Predictor", FakePredictor)
+    cfg = HawkEarsBaseConfig()
+    cfg.infer.max_models = 1
+    cfg.infer.num_threads = workers
+    analyzer = Analyzer.__new__(Analyzer)
+    analyzer.cfg = cfg
+    analyzer._progress_lock = threading.Lock()
+    analyzer.run(
+        str(tmp_path),
+        str(tmp_path),
+        ["frames"],
+        quiet=True,
+        recording_paths_override=[tmp_path / "a.flac", tmp_path / "b.flac"],
+        start_seconds=10,
+    )
+    assert analyzer.audio_seconds == 1180
+    assert analyzer.inference_finished_at == 12.5
+    assert analyzer._completed_recordings == 2
+    analyzer.run(
+        str(tmp_path), str(tmp_path), [], quiet=True, recording_paths_override=[]
+    )
+    assert analyzer.inference_started_at is None
+    assert analyzer.inference_finished_at is None
+    assert analyzer.audio_seconds == 0
+
+
+def test_timing_log_uses_inference_wall_time(tmp_path, monkeypatch, caplog):
+    from unittest.mock import patch
+    from hawkears.commands import _analyze
+
+    (tmp_path / "data" / "ckpt").mkdir(parents=True)
+    ticks = iter([100.0, 135.75])
+    monkeypatch.setattr(_analyze, "perf_counter", lambda: next(ticks))
+    with (
+        patch("hawkears.core.analyzer.Analyzer") as constructor,
+        caplog.at_level("INFO"),
+    ):
+        analyzer = constructor.return_value
+        analyzer.inference_started_at = 105.25
+        analyzer.inference_finished_at = 135.25
+        analyzer.audio_seconds = 60000
+        _analyze.analyze(
+            input_path=str(tmp_path),
+            data_root=tmp_path,
+            raise_errors=True,
+            max_models=1,
+        )
+    assert "Initialization time = 5.25 seconds" in caplog.text
+    assert "Inference time = 30.00 seconds" in caplog.text
+    assert (
+        "Processing speed = 2000.00x real time (60000.00 seconds of audio)"
+        in caplog.text
+    )
+    assert "Elapsed time = 35.75 seconds" in caplog.text
