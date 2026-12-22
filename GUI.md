@@ -40,6 +40,8 @@ Changing scope clears the species selection and location settings. The recording
 
 **Edit species** lets you search by common or scientific name, species code, eBird code or global BirdNET ID. Complete codes take precedence over partial matches. Choose **All**, **Birds only**, **Amphibians only** or **Mammals only** under **Group**. Combine this with **Selected only** and the coverage filter to narrow the list. **All** includes other global classes such as insects and reptiles. **Select visible**, **Select supported** and **Clear visible** apply to the filtered rows and preserve hidden selections. Preview coverage for any model combination, including optional models before installation. Choose the models to run on **Analyze**.
 
+Global projects refresh catalog names when you open them. You can search for **Moose** or **Alces alces**. If several classes share an English name, use the BirdNET ID shown in brackets to distinguish them. Where no English name is available, the catalog displays the scientific name.
+
 For a first global survey, choose **Global**, open **Edit species**, preview **BirdNET** and choose **Birds only** under **Group**. Click **Select supported** and **Save**. Choose the recordings directory, then select **BirdNET** on **Analyze**. To include non-bird classes, choose **All** before selecting targets.
 
 ![Filtering the worldwide catalog and previewing coverage](images/GUI-SpeciesDialog.png)

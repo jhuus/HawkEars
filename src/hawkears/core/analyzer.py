@@ -131,6 +131,7 @@ class Analyzer:
                 include_names,
                 apply_taxonomy=False,
                 class_rows=self.global_catalog.rows,
+                casefold_common_names=True,
             )
         elif "hawkears" in self.model_families:
             self.class_mgr = ClassManager(cfg, include_names)

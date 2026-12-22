@@ -135,6 +135,26 @@ class SpeciesRepository:
         finally:
             connection.close()
 
+    def refresh_global_names(self, definitions: Sequence[SpeciesDefinition]) -> None:
+        """Update catalog labels in place, retaining project IDs and custom names."""
+        by_key = {item.canonical_key: item for item in definitions}
+        with transaction(self.database_path) as connection:
+            saved = connection.execute("""
+                SELECT id, canonical_key, common_name FROM species
+                WHERE source = 'hawkears' AND canonical_key LIKE 'birdnet:%'
+                  AND common_name = class_name
+                """).fetchall()
+            changes = []
+            for row in saved:
+                item = by_key.get(row["canonical_key"])
+                if item and item.common_name != row["common_name"]:
+                    changes.append((item.common_name, item.class_name, row["id"]))
+            if changes:
+                connection.executemany(
+                    "UPDATE species SET common_name = ?, class_name = ? WHERE id = ?",
+                    changes,
+                )
+
     def reconcile_catalog_keys(self, definitions: Sequence[SpeciesDefinition]) -> None:
         """Refresh missing alternate codes and renamed keys without replacing IDs."""
         by_key = {item.canonical_key: item for item in definitions}

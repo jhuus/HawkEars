@@ -4406,6 +4406,8 @@ class MainWindow(QMainWindow):
         catalog = self._catalogs.for_scope(scope)
         if scope == "canada":
             database.species.reconcile_catalog_keys(catalog)
+        else:
+            database.species.refresh_global_names(catalog)
         self._clear_review()
         self._class_catalog = catalog
         self.review_page.set_class_catalog(catalog)

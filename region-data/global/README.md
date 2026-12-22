@@ -12,6 +12,27 @@ are not unique. The first five columns follow the Canadian layout. AltName is
 the source scientific name. AltCode is an optional eBird 2025 code from a unique
 scientific-name match among rows classified as birds. Dir is unused.
 
+### English names
+
+`Name` is the English display label shared by the CLI and GUI. Keep
+`AltName`, `Code`, `AltCode` and the model indices unchanged when editing it.
+HawkEars appends the BirdNET ID in brackets to duplicate names at load time.
+Use the scientific name as a fallback when no reliable English name is available.
+
+The December 2026 name review used Canadian catalog matches (including Moose),
+eBird 2021, 2024 and 2025 names, and earlier BirdNET labels. Most other
+additions came from the [iNaturalist taxonomy archive](https://www.inaturalist.org/taxa/inaturalist-taxonomy.dwca.zip)
+of December 1, 2026, matching scientific name and taxonomic class.
+Additional names came from [GBIF](https://www.gbif.org/species/search),
+the Australian Museum's [FrogID](https://www.frogid.net.au/frogs/),
+[Amphibian Species of the World](https://amphibiansoftheworld.amnh.org/)
+and individual taxonomic records. Capitalize the main words of English
+names while preserving possessives and hyphenated modifiers. When updating
+BirdNET, carry these edits forward only after checking the ID and scientific
+name against the new release.
+
+### Taxonomic groups
+
 Class and Order preserve the supplied metadata, including apparent conflicts
 with eBird for Anarhynchus montanus and A. pallidus (Insecta / Diptera),
 Microtarsus urostictus (Insecta / Hemiptera) and Corvus celebensis

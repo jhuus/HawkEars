@@ -125,3 +125,29 @@ def test_global_birdnet_identity():
         assert entries[code]["labels"] == [
             {"index": i, "id": int(code[3:]), "scientific_name": scientific}
         ]
+
+
+def test_old_global_include_lists_keep_matching_common_and_scientific_names(tmp_path):
+    from hawkears.core.class_manager import ClassManager
+    from hawkears.core.config import HawkEarsBaseConfig
+    from hawkears.core.global_scope import GlobalCatalog
+
+    cfg = HawkEarsBaseConfig()
+    include = tmp_path / "include.txt"
+    exclude = tmp_path / "exclude.txt"
+    include.write_text("Alces alces\namerican beaver\nagile gibbon\nHomo sapiens\n")
+    exclude.write_text("agile gibbon\n")
+    cfg.hawkears.include_list = str(include)
+    cfg.hawkears.exclude_list = str(exclude)
+    manager = ClassManager(
+        cfg,
+        class_rows=list(GlobalCatalog.read_rows()),
+        apply_taxonomy=False,
+        casefold_common_names=True,
+    )
+    assert not manager.unknown_labels
+    assert {item.name for item in manager.included_classes()} == {
+        "Moose",
+        "American Beaver",
+        "Human",
+    }

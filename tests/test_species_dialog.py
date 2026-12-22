@@ -174,6 +174,8 @@ def test_group_filter_and_hidden_selections(app, canada, world, scope, counts):
         group.setCurrentIndex(2)
         assert dialog.proxy.rowCount() == 0
         dialog.search.setText("Wood Frog")
+        assert dialog.proxy.rowCount() == (4 if scope == "global" else 1)
+        dialog.search.setText("Lithobates sylvaticus")
         assert dialog.proxy.rowCount() == 1
         dialog.select_visible.click()
         dialog.search.clear()
@@ -191,7 +193,11 @@ def test_group_filter_and_hidden_selections(app, canada, world, scope, counts):
 
 def test_bird_classification_accounts_for_catalog_errors(world, canada):
     assert sum(species_class(item) == "Aves" for item in canada) == 383
-    birds = {item.common_name for item in world if species_class(item) == "Aves"}
+    birds = {
+        item.common_name.split(" [BN-")[0]
+        for item in world
+        if species_class(item) == "Aves"
+    }
     assert {
         "Mountain Plover",
         "Chestnut-banded Plover",

@@ -36,6 +36,7 @@ class ClassManager:
         include_names: Optional[Collection[str]] = None,
         *,
         apply_taxonomy: bool = True,
+        casefold_common_names: bool = False,
         class_rows: Sequence[tuple[str, str, str, str]] | None = None,
     ):
         """
@@ -74,6 +75,17 @@ class ClassManager:
 
         if class_rows is None:
             class_rows = checkpoint_class_rows(cfg)
+        if casefold_common_names and (self.include_set or self.exclude_set):
+            # Older global lists may use the original BirdNET capitalization.
+            # Keep scientific names and IDs exact, including Homo sapiens vs Homo Sapiens.
+            names = {row[0].casefold(): row[0] for row in class_rows}
+            for labels in (self.include_set, self.exclude_set):
+                if labels:
+                    normalized = {
+                        names.get(label.casefold(), label) for label in labels
+                    }
+                    labels.clear()
+                    labels.update(normalized)
         overrides = load_taxonomy(cfg.hawkears.taxonomy_file) if apply_taxonomy else {}
         unmatched_codes = set(overrides)
 

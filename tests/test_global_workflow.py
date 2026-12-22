@@ -3,6 +3,7 @@
 import csv
 import os
 from contextlib import closing
+from dataclasses import replace
 from threading import Event
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -93,6 +94,58 @@ def test_every_global_cli_label_resolves_without_losing_identity(world):
             if label:
                 assert lookup.resolve(label) == item
     assert lookup.resolve("HOMO SAPIENS") is None
+
+
+def test_global_common_names_and_legacy_labels(world):
+    lookup = SpeciesLookup(world)
+    for code, scientific, common in (
+        ("BN-468", "Alces alces", "Moose"),
+        ("BN-2996", "Castor canadensis", "American Beaver"),
+        ("BN-7929", "Hylobates agilis", "Agile Gibbon"),
+    ):
+        item = lookup.resolve(code)
+        assert item.common_name == common
+        assert item.scientific_name == scientific
+        assert lookup.resolve(common.lower()) == lookup.resolve(scientific) == item
+    assert all(item.common_name == item.common_name.strip() for item in world)
+    assert not any(item.common_name[0].islower() for item in world)
+    assert lookup.resolve("Mountain Plover") is None
+    assert lookup.resolve("Mountain Plover [BN-767]").canonical_key == "birdnet:BN-767"
+
+
+def test_global_project_refreshes_names_without_replacing_reviewed_species(
+    tmp_path, app, world, monkeypatch
+):
+    db = ProjectDatabase.create(tmp_path / "survey.hawkears", "Survey", scope="global")
+    moose = next(item for item in world if item.common_name == "Moose")
+    old = replace(moose, class_name="Alces alces", common_name="Alces alces")
+    db.species.set_project_species_from_catalog([old])
+    (target,) = db.species.list_project_species()
+    recording = db.recordings.add(tmp_path / "survey.wav")
+    run = db.analysis.create_run(
+        "old", {}, species_ids=[target.id], recording_ids=[recording.id]
+    )
+    item = db.analysis.item_ids(run)[recording.id]
+    hit = db.detections.create_inferred(recording.id, item, target.id, 0, 2000, 0.9)
+    db.detections.set_review(hit.id, ReviewVerdict.CORRECT, notes="verified")
+    db.analysis.set_item_status(item, "completed")
+    db.analysis.set_run_status(run, "completed")
+    window = MainWindow(class_catalog=[], application_paths=ApplicationPaths(tmp_path))
+    monkeypatch.setattr(window, "_remember_project", lambda path: None)
+    try:
+        window._activate_project("Survey", database=db)
+        assert db.species.get(target.id).common_name == "Moose"
+        assert db.species.list_for_analysis_run(run)[0].id == target.id
+        result = db.detections.get_result(hit.id)
+        assert (result.birdnet_id, result.species_name) == ("BN-468", "Moose")
+        assert result.review_verdict == ReviewVerdict.CORRECT
+        assert result.review_notes == "verified"
+        export(db, tmp_path / "labels", "common_name")
+        with (tmp_path / "labels/scores.csv").open() as stream:
+            assert next(csv.DictReader(stream))["name"] == "Moose"
+    finally:
+        window.close()
+        app.processEvents()
 
 
 def test_import_rejects_ambiguous_name_instead_of_overwriting(world, tmp_path):
