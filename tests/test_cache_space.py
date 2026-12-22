@@ -1,0 +1,59 @@
+from dataclasses import replace
+
+import numpy as np
+import soundfile
+
+from hawkears.core.frame_cache import CacheConfig, FrameCache, FrameData
+from hawkears.gui.services import cache_space
+
+
+def test_incremental_estimate_and_safe_clear(tmp_path, monkeypatch):
+    cfg = CacheConfig("canada", "he", 1, {}, ("A", "B"), 10, {}, {}, {}, {})
+    cache = FrameCache(tmp_path, cfg)
+    other = FrameCache(tmp_path, replace(cfg, model_count=2))
+    monkeypatch.setattr(cache_space, "_cache_for_project", lambda *args: cache)
+    estimate = cache_space.CacheEstimate(
+        tmp_path, tmp_path, False, dict(scope="canada", model_mode="he", max_models=1)
+    )
+    wav = tmp_path / "test.wav"
+    soundfile.write(wav, np.zeros(8000), 8000)
+    first = estimate.measure()
+    assert first.available > 0 and first.used == 0 and first.needed > 0
+    data = FrameData(np.zeros((10, 2), dtype=np.float32), 1)
+    assert other.save(other.snapshot(wav), data)
+    assert estimate.measure().needed == first.needed
+    assert cache.save(cache.snapshot(wav), data)
+    assert estimate.measure().needed == 0
+    assert estimate.measure().used == sum(
+        p.stat().st_size for p in cache.directory.parent.rglob("*") if p.is_file()
+    )
+    soundfile.write(wav, np.zeros(16000), 8000)
+    assert estimate.measure().needed > 0
+    keep = cache.directory / "notes.txt"
+    keep.touch()
+    unknown = cache.directory.parent / "unknown"
+    unknown.mkdir()
+    (unknown / "metadata.json").write_text("{}")
+    cache_space.clear_cache(tmp_path)
+    assert estimate.measure().used == 0
+    assert keep.exists() and wav.exists() and (unknown / "metadata.json").exists()
+    assert not other.directory.exists()
+    estimate.settings["cache"] = False
+    assert estimate.measure().needed == 0
+
+
+def test_clear_ignores_linked_cache(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    data = outside / "unrelated.npz"
+    data.touch()
+    try:
+        (root / "HawkEars-cache").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        import pytest
+
+        pytest.skip("Directory links unavailable")
+    cache_space.clear_cache(root)
+    assert data.exists()

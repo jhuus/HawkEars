@@ -668,7 +668,10 @@ class Analyzer:
                     if progress is not None:
                         progress.advance(task_id, file_sizes.get(recording_path, 0))
                     self._recording_finished(
-                        recording_path, progress_callback, audio_seconds
+                        recording_path,
+                        progress_callback,
+                        audio_seconds,
+                        cached=not cache_miss,
                     )
                     continue
 
@@ -771,7 +774,9 @@ class Analyzer:
 
             if progress is not None:
                 progress.advance(task_id, file_sizes.get(recording_path, 0))
-            self._recording_finished(recording_path, progress_callback, audio_seconds)
+            self._recording_finished(
+                recording_path, progress_callback, audio_seconds, cached=not cache_miss
+            )
 
             if top:
                 break
@@ -844,7 +849,7 @@ class Analyzer:
             )
 
     def _recording_finished(
-        self, recording_path, progress_callback, audio_seconds=0.0
+        self, recording_path, progress_callback, audio_seconds=0.0, *, cached=False
     ) -> None:
         with self._progress_lock:
             self.audio_seconds += audio_seconds
@@ -857,6 +862,7 @@ class Analyzer:
                     completed=self._completed_recordings,
                     total=self._total_recordings,
                     recording_path=Path(recording_path),
+                    cached=cached,
                 )
             )
 

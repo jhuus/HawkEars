@@ -131,6 +131,7 @@ from hawkears.gui.services.location_catalog import (
     LocationCatalogError,
 )
 from hawkears.gui.services.analysis_runner import AnalysisRunner
+from hawkears.gui.ui.cache_panel import CachePanel
 from hawkears.gui.ui.temperature_panel import TemperaturePanel
 from hawkears.gui.services.analysis_run_delete_runner import AnalysisRunDeleteRunner
 from hawkears.gui.services.import_runner import HawkEarsImportRunner
@@ -751,6 +752,17 @@ class AnalysisPage(QWidget):
         details.setWordWrap(True)
         details.setObjectName("muted")
         run.addWidget(details)
+        self.cache_checkbox = QCheckBox(self.tr("Cache inference results"))
+        self.cache_checkbox.setChecked(True)
+        self.cache_checkbox.setToolTip(
+            self.tr(
+                "Save frame scores in HawkEars-cache in the recording directory. "
+                "Reuse them when changing thresholds or species. Turn off to bypass the cache without deleting it."
+            )
+        )
+        self.cache_checkbox.toggled.connect(self._emit_settings)
+        run.addWidget(self.cache_checkbox)
+        self.settings_controls += (self.cache_checkbox,)
         self.status = QLabel(self.tr("Not started"))
         self.status.setWordWrap(True)
         self.status.setVisible(False)
@@ -800,7 +812,7 @@ class AnalysisPage(QWidget):
         self.resume_explanation = QLabel(
             self.tr(
                 "Resume uses this run's original settings and skips completed "
-                "recordings. Only the worker-thread count uses the current setting."
+                "recordings. The worker count and cache option use the current settings."
             )
         )
         self.resume_explanation.setWordWrap(True)
@@ -866,6 +878,7 @@ class AnalysisPage(QWidget):
         self._project_path = project_path
         species_count = len(target_species)
         defaults = self._default_settings
+        self.cache_checkbox.setChecked(bool(settings.get("cache", True)))
         self.threshold.setValue(float(settings.get("min_score", defaults["min_score"])))
         self.models.setValue(int(settings.get("max_models", defaults["max_models"])))
         index = self.model_mode.findData(settings.get("model_mode", "hawkears"))
@@ -940,6 +953,7 @@ class AnalysisPage(QWidget):
         return {
             "scope": self._analysis_scope,
             "min_score": self.threshold.value(),
+            "cache": self.cache_checkbox.isChecked(),
             "max_models": self.models.value(),
             "model_mode": self.model_mode.currentData(),
             "num_threads": self.threads.value(),
@@ -962,7 +976,7 @@ class AnalysisPage(QWidget):
         self.resume_button.setToolTip(
             self.tr(
                 "Continue with the run's original inference settings and the "
-                "currently selected worker-thread count. Completed recordings "
+                "current worker count and cache option. Completed recordings "
                 "will be skipped."
             )
         )
@@ -1224,10 +1238,14 @@ class AnalysisPage(QWidget):
         self.status.setText(self.tr("Cancelling after current recordings…"))
         self.cancel_requested.emit()
 
-    def update_progress(self, percent: float, recording_name: str) -> None:
+    def update_progress(self, percent: float, recording_name: str, cached: bool = False) -> None:
         self.progress.setValue(round(percent))
         activity = (
-            self.tr("Analyzing %1…").replace("%1", recording_name)
+            (
+                self.tr("Reused cached scores for %1")
+                if cached
+                else self.tr("Analyzing %1…")
+            ).replace("%1", recording_name)
             if recording_name
             else self.tr("Preparing analysis…")
         )
@@ -3863,7 +3881,13 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(220)
+        scroll = QScrollArea()
+        scroll.setFixedWidth(220)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(sidebar)
+        self._sidebar = sidebar
         layout = QVBoxLayout(sidebar)
         layout.setContentsMargins(16, 22, 16, 18)
         layout.setSpacing(6)
@@ -3878,14 +3902,14 @@ class MainWindow(QMainWindow):
         brand_row.addWidget(brand)
         brand_row.addStretch()
         layout.addLayout(brand_row)
-        layout.addSpacing(20)
+        layout.addSpacing(4)
         self.project_chip = QPushButton(self.tr("NO PROJECT\nCreate or open…"))
         self.project_chip.setObjectName("projectChip")
         self.project_menu = QMenu(self.project_chip)
         self.project_menu.aboutToShow.connect(self._populate_project_menu)
         self.project_chip.setMenu(self.project_menu)
         layout.addWidget(self.project_chip)
-        layout.addSpacing(14)
+        layout.addSpacing(4)
         self.nav_buttons: list[QPushButton] = []
         navigation = (
             self.tr("Project"),
@@ -3939,14 +3963,32 @@ class MainWindow(QMainWindow):
         self.available_memory_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         memory_layout.addWidget(self.available_memory_label, 2, 1)
         layout.addWidget(memory_card)
+        self.cache_panel = CachePanel(self._application_paths.data_root)
+        layout.addWidget(self.cache_panel)
         self._temperature_panel = TemperaturePanel(util.get_device())
         layout.addWidget(self._temperature_panel)
-        layout.addSpacing(10)
+        layout.addSpacing(2)
         self.version_label = QLabel(self.tr("Version %1").replace("%1", __version__))
         self.version_label.setObjectName("brandSubtle")
         self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.version_label)
-        return sidebar
+        return scroll
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if not hasattr(self, "_sidebar"):
+            return
+        compact = self.height() < 750
+        if self._sidebar.property("compact") == compact:
+            return
+        self._sidebar.setProperty("compact", compact)
+        layout = self._sidebar.layout()
+        layout.setContentsMargins(16, 8 if compact else 22, 16, 8 if compact else 18)
+        layout.setSpacing(3 if compact else 6)
+        self._sidebar.setStyleSheet(
+            'QPushButton[nav="true"] { padding: 4px 12px; } #projectChip { padding: 6px 10px; }'
+            if compact else ""
+        )
 
     def _update_memory_status(self) -> None:
         """Refresh the compact, cross-platform sidebar memory summary."""
@@ -4470,6 +4512,16 @@ class MainWindow(QMainWindow):
                 )
 
         self.project_menu.addSeparator()
+        clear_action = self.project_menu.addAction(self.tr("Clear cache…"))
+        clear_action.setEnabled(
+            bool(
+                self._project_open
+                and not self._project_task_running()
+                and self.cache_panel.space
+                and self.cache_panel.space.used
+            )
+        )
+        clear_action.triggered.connect(self.cache_panel.confirm_clear)
         close_action = self.project_menu.addAction(self.tr("Close current project"))
         close_action.setEnabled(self._project_open)
         close_action.triggered.connect(self._close_project)
@@ -4515,6 +4567,12 @@ class MainWindow(QMainWindow):
             project_path=self._database.path,
             editable=True,
             project_directory=self._database.path.parent,
+        )
+        self.cache_panel.configure(
+            recording_directory,
+            project.recurse,
+            self.analysis_page.current_settings(),
+            force=True,
         )
         self.analysis_page.configure_runs(self._database.analysis.list_runs())
         self._update_navigation()
@@ -4578,7 +4636,12 @@ class MainWindow(QMainWindow):
         if self._database is None:
             return
         try:
-            self._database.project.set_analysis_settings(settings)
+            project = self._database.project.set_analysis_settings(settings)
+            self.cache_panel.configure(
+                project.resolved_recording_directory(self._database.path),
+                project.recurse,
+                settings,
+            )
         except (TypeError, ValueError, sqlite3.DatabaseError) as error:
             QMessageBox.critical(
                 self, self.tr("Could not update analysis settings"), str(error)
@@ -4628,6 +4691,7 @@ class MainWindow(QMainWindow):
         self._launch_analysis_runner(runner)
 
     def _launch_analysis_runner(self, runner: AnalysisRunner) -> None:
+        self.cache_panel.set_running(True)
         self._temperature_panel.begin_analysis()
         thread = QThread(self)
         runner.moveToThread(thread)
@@ -4734,6 +4798,7 @@ class MainWindow(QMainWindow):
             self._analysis_thread.deleteLater()
         self._analysis_thread = None
         self._analysis_runner = None
+        self.cache_panel.set_running(False)
         self._temperature_panel.end_analysis()
         if self._database is not None:
             self.project_page.configure_scope(
@@ -4808,6 +4873,7 @@ class MainWindow(QMainWindow):
         self._project_open = False
         self.close_project_action.setEnabled(False)
         self._database = None
+        self.cache_panel.configure(None)
         self.analysis_page.clear_checks()
         self.setWindowTitle("HawkEars")
         self.project_chip.setText(self.tr("NO PROJECT\nCreate or open…"))
@@ -4868,6 +4934,8 @@ class MainWindow(QMainWindow):
         self._start_review(detection_id)
 
     def _show_page(self, index: int) -> None:
+        if index == 2 and not self.analysis_page.is_running:
+            self.cache_panel.refresh()
         if index == 5:
             self._load_reports()
         if index != 4:
@@ -5998,5 +6066,6 @@ class MainWindow(QMainWindow):
         self._results_loader.shutdown()
         self.review_page.spectrogram.shutdown()
         self.review_page.cleanup_playback_file()
+        self.cache_panel.shutdown()
         self._temperature_panel.shutdown()
         event.accept()

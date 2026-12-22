@@ -51,6 +51,7 @@ def recordings(tmp_path, monkeypatch):
         worker = analyzer.Analyzer(cfg, include)
         events.clear()
         completed = []
+        progress = []
         result = worker.run(
             str(root),
             str(tmp_path),
@@ -59,8 +60,10 @@ def recordings(tmp_path, monkeypatch):
             return_results=True,
             cache=cache,
             recording_callback=completed.append,
+            progress_callback=progress.append,
         )
         assert len(completed) == result.recording_count
+        assert sum(item.cached for item in progress) == worker.cache_hits
         return worker, result
 
     return root, events, run

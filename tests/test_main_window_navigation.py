@@ -552,3 +552,39 @@ def test_project_switch_replaces_catalog_and_review_choices(tmp_path, monkeypatc
     finally:
         window.close()
         app.processEvents()
+
+
+def test_cache_panel_and_project_preference(tmp_path):
+    from hawkears.gui.services.cache_space import CacheSpace
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(
+        class_catalog=[], application_paths=ApplicationPaths(tmp_path / "data")
+    )
+    database = ProjectDatabase.create(tmp_path / "test.hawkears", "Survey")
+    database.project.set_recording_scope(tmp_path, recurse=False)
+    try:
+        window._database = database
+        window._load_recording_scope()
+        page = window.analysis_page
+        assert page.cache_checkbox.isChecked()
+        page.cache_checkbox.setChecked(False)
+        window._load_recording_scope()
+        assert page.current_settings()["cache"] is False
+        page.update_progress(50, "test.wav", True)
+        assert "cached" in page.status.text()
+        panel = window.cache_panel
+        layout = panel.parentWidget().layout()
+        assert (
+            layout.indexOf(window.app_memory_label.parentWidget())
+            < layout.indexOf(panel)
+            < layout.indexOf(window._temperature_panel)
+        )
+        panel._apply(panel._generation, CacheSpace(2000, 1000, 3000))
+        assert panel.values[-1].property("critical")
+        panel.configure(None)
+        panel._apply(panel._generation - 1, CacheSpace(2000, 1000, 3000))
+        assert all(label.text() == "—" for label in panel.values)
+    finally:
+        window.close()
+        app.processEvents()

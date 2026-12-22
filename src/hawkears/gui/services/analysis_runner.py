@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 class AnalysisRunner(QObject):
-    progress_changed = Signal(float, str)
+    progress_changed = Signal(float, str, bool)
     saving_results = Signal()
     completed = Signal(int, int)
     cancelled = Signal(int, int)
@@ -85,6 +85,7 @@ class AnalysisRunner(QObject):
                 snapshot["num_threads"] = self.settings.get(
                     "num_threads", snapshot.get("num_threads", 1)
                 )
+                snapshot["cache"] = self.settings.get("cache", True)
                 self.settings = snapshot
                 self.species = database.species.list_for_analysis_run(self.run_id)
                 if not self.species:
@@ -225,6 +226,7 @@ class AnalysisRunner(QObject):
                 label_field="alt_codes" if scope == "global" else "names",
                 recurse=self.recurse,
                 quiet=True,
+                cache=bool(self.settings.get("cache", True)),
                 return_results=False,
                 timing_callback=capture_timing,
                 progress_callback=self._report_progress,
@@ -389,4 +391,6 @@ class AnalysisRunner(QObject):
         recording = progress.recording_path.name if progress.recording_path else ""
         if progress.recording_path is not None:
             self._completed_paths.add(progress.recording_path.resolve())
-        self.progress_changed.emit(progress.percent_complete, recording)
+        self.progress_changed.emit(
+            progress.percent_complete, recording, progress.cached
+        )

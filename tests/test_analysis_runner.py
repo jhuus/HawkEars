@@ -47,7 +47,7 @@ def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
         )
         callback = kwargs["progress_callback"]
         callback(AnalysisProgress(0, 1))
-        callback(AnalysisProgress(1, 1, recording))
+        callback(AnalysisProgress(1, 1, recording, cached=True))
 
     monkeypatch.setattr(analysis_runner, "analyze", fake_analyze)
     completed = []
@@ -66,9 +66,13 @@ def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
     )
     runner.completed.connect(lambda run_id, count: completed.append((run_id, count)))
     runner.saving_results.connect(lambda: saving_results.append(True))
+    progress = []
+    runner.progress_changed.connect(lambda *args: progress.append(args))
 
     runner.run()
 
+    assert analyze_arguments["cache"] is True
+    assert progress[-1] == (100.0, "marsh.wav", True)
     assert saving_results == []
     assert completed == [(1, 1)]
     assert Path(analyze_arguments["output_path"]) == (

@@ -179,3 +179,15 @@ def test_analyze_scope_is_independent_of_model_mode(tmp_path, monkeypatch):
     assert runner.invoke(cli, args + ["--scope", "global"]).exit_code == 0
     assert runner.invoke(cli, args + ["--scope", "other"]).exit_code == 2
     assert calls == [("canada", "he+bc"), ("global", "he+bc")]
+
+
+def test_cache_requires_explicit_cli_flag(tmp_path, monkeypatch):
+    flags = []
+    monkeypatch.setattr(
+        "hawkears.commands._analyze.analyze",
+        lambda *args, **kwargs: flags.append(kwargs["cache"]),
+    )
+    for options in ([], ["--cache"]):
+        result = CliRunner().invoke(cli, ["analyze", str(tmp_path), *options])
+        assert result.exit_code == 0
+    assert flags == [False, True]

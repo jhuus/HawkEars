@@ -397,9 +397,15 @@ def analyze(
             occurrence_metadata=occurrence_metadata,
             skip_unreadable=skip_unreadable,
             pause_callback=pause_callback,
-            **({"cache": True} if cache else {}),
+            cache=cache,
         )
 
+        if cache and not quiet and analyzer.frame_cache is not None:
+            logging.info(
+                "Frame cache hits: %d, misses: %d",
+                analyzer.cache_hits,
+                analyzer.cache_misses,
+            )
         if not quiet or timing_callback is not None:
             elapsed = perf_counter() - start_time
             started = analyzer.inference_started_at
@@ -608,6 +614,11 @@ def analyze(
     default=None,
     help="Enable or disable the low-band classifier.",
 )
+@click.option(
+    "--cache",
+    is_flag=True,
+    help="Reuse and save frame scores in HawkEars-cache beside the recordings. Ignored with --top.",
+)
 @click.option("--quiet", "quiet", is_flag=True, help="Suppress most console output.")
 def _analyze_cmd(
     input_arg: Optional[str],
@@ -636,6 +647,7 @@ def _analyze_cmd(
     top: bool,
     debug: bool,
     low_band: Optional[bool],
+    cache: bool,
     quiet: bool,
 ):
     if input_arg is not None and input_path is not None:
@@ -703,6 +715,7 @@ def _analyze_cmd(
             min_label_length=min_label_length,
             model_mode=model_mode,
             scope=scope,
+            cache=cache,
             raise_errors=True,
             cancellation_callback=cancel_requested.is_set,
             skip_unreadable=os.path.isdir(input_path) and not top,

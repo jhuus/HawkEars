@@ -22,6 +22,7 @@ class AnalysisProgress:
     completed: int
     total: int
     recording_path: Path | None = None
+    cached: bool = False
 
     @property
     def percent_complete(self) -> float:

@@ -28,7 +28,7 @@ QMenu::item:selected { background: #f8e6c7; }
 }
 #brand { color: #f8f0e7; font-size: 17pt; font-weight: 700; }
 #brandSubtle { color: #fcbb73; font-size: 8pt; }
-#memoryCard, #temperatureCard {
+#memoryCard, #cacheCard, #temperatureCard {
     background: #68241e;
     border: 1px solid #79352d;
     border-radius: 8px;

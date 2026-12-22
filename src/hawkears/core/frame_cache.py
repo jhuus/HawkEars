@@ -103,6 +103,10 @@ class FrameCache:
         name = f"{config.scope}-{mode}-{config.model_count}-{self.fingerprint[:16]}"
         self.directory = self.root / CACHE_DIRECTORY / name
 
+    @property
+    def metadata_bytes_needed(self) -> int:
+        return 0 if (self.directory / "metadata.json").is_file() else len(self._metadata)
+
     def snapshot(self, path: Path) -> Recording | None:
         """Capture before inference. Relative input paths are relative to the root."""
         try:

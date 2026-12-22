@@ -65,6 +65,10 @@ The Analyze page provides the main inference settings:
 * **Minimum variable label length** to filter out very short labels when variable-length labels are used. Labels may be as short as .25 seconds, and in some cases labels that short have an above-average false positive rate.
 * **Maximum variable label length** to limit the length of variable-length labels. Longer labels are split, not filtered out.
 
+**Cache inference results** is on by default and saved per project. It stores frame scores in `HawkEars-cache` in the recording directory. Change the threshold or target species to reuse scores for unchanged recordings. Each scope and model combination has its own cache. Turn the option off to bypass the cache without deleting it.
+
+The sidebar shows **Cache used** across all configurations, **Needed** for additional uncached recordings before compression, and **Disk free** on the recording drive. A dash means the value is unavailable. Choose **Clear cache…** from the project menu to remove cached scores for all projects sharing that recording directory. Recordings and saved results are preserved.
+
 Before a new run, HawkEars checks the installed models against your target species. Each species needs at least one selected model with a positive weight. Adding a model can change the weights. Choose **View species** to see unsupported targets, then change models or confirm their removal from the project selection. Previous runs retain their original species and settings. Resume checks those saved selections separately.
 
 Use **Install BirdNET** or **Install BirdCODE** for missing model files. BirdCODE also requires its patched Python runtime. Choose **View details** for setup instructions and **Check again** after a repair. You can still import results while a model is unavailable.
@@ -107,7 +111,7 @@ In Canada / Northern USA projects, click **Configure location** to choose a regi
   <img src="images/GUI-LocationDialog-FileList.png" width="500">
 </p>
 
-After an interruption, reopen the project and choose the incomplete run under **Previous runs**. Resume uses the saved models, targets and inference settings. Completed recordings are skipped. You can adjust the worker count before resuming.
+After an interruption, reopen the project and choose the incomplete run under **Previous runs**. Resume uses the saved models, targets and inference settings. Completed recordings are skipped. You can adjust the worker count and cache option before resuming.
 
 **Manage runs** shows each run’s scope, model combination and saved settings. You can also rename or delete a run.
 

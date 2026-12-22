@@ -312,6 +312,8 @@ The `analyze` command requires an input path, supplied either as a positional ar
     * May be abbreviated to -m.
 * `--cfg <YAML file>`
     * Path to YAML file defining config overrides.
+* `--cache`
+    * Save and reuse frame scores in `HawkEars-cache` in the input directory or beside a single input file. Use this flag on both the first run and subsequent runs to try different thresholds or species selections. Each scope and model configuration uses a separate cache. Omit the flag to bypass the cache. The flag has no effect with `--top`.
 * `--rtype <format type>`
     * Output format type. Options are "audacity", "csv", or "raven". Default="audacity". To get multiple output formats, specify "audacity+csv" for example. Only the first three characters are needed, so you could specify "aud+csv+rav" to get all three output formats.
 * `--include <text file>`
