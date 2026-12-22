@@ -1,0 +1,116 @@
+"""Resolve the score-producing inputs independently of label and filter settings."""
+
+from importlib.util import find_spec
+from pathlib import Path
+
+from britekit import util
+
+from hawkears.core.config_loader import load_auxiliary_config
+from hawkears.core.frame_cache import (
+    CacheConfig,
+    FrameCache,
+    checkpoint_identity,
+    _digest,
+)
+
+
+def _models(directory, count, backend):
+    folder = Path(directory)
+    checkpoints = sorted(folder.glob("*.ckpt"))
+    files = checkpoints[:count]
+    if backend == "openvino":
+        files = checkpoints[:1] + sorted(folder.glob("*.onnx"))[:count]
+    elif backend == "coreml":
+        files = files + [
+            item
+            for path in files
+            for item in sorted(path.with_suffix(".mlpackage").rglob("*"))
+            if item.is_file()
+        ]
+    return [checkpoint_identity(path) for path in files]
+
+
+def create_cache(analyzer, root, start_seconds):
+    cfg = analyzer.cfg
+    settings = cfg.hawkears
+    families = analyzer.model_families
+    checkpoints = {}
+    mappings = {}
+    calibration = dict(analyzer._external_platt)
+    device = util.get_device()
+    backend = device
+    if cfg.infer.coreml:
+        backend = "coreml"
+    elif device == "cpu" and find_spec("openvino") is not None:
+        backend = "openvino"
+    inference = {
+        "backend": backend,
+        "audio": util.cfg_to_pure(cfg.audio),
+        **{
+            key: getattr(cfg.infer, key, None)
+            for key in (
+                "autocast",
+                "coreml_compute_units",
+                "coreml_block_size",
+                "audio_power",
+                "staggered_hop_seconds",
+                "overlap",
+                "scaling_coefficient",
+                "scaling_intercept",
+                "block_size",
+                "openvino_block_size",
+            )
+        },
+    }
+    count = 0
+    if "hawkears" in families:
+        count = cfg.infer.max_models or 0
+        checkpoints["hawkears"] = _models(cfg.misc.ckpt_folder, count, backend)
+        calibration["hawkears"] = analyzer._hawk_platt
+        if analyzer.global_catalog:
+            mappings["hawkears"] = _digest(analyzer.global_catalog.hawkears)
+    if "birdnet" in families:
+        # prepare_birdnet already checked the model and labels against these hashes.
+        mapping = analyzer._birdnet_snapshot[1]
+        checkpoints["birdnet"] = mapping["birdnet"]
+        mappings["birdnet"] = _digest(mapping)
+        inference["birdnet_batch_size"] = settings.birdnet_batch_size
+        inference["birdnet_overlap_seconds"] = settings.birdnet_overlap_seconds
+    if "birdcode" in families:
+        inference["birdcode_batch_size"] = settings.birdcode_batch_size
+        directory = Path(settings.birdcode_checkpoint)
+        checkpoints["birdcode"] = [
+            checkpoint_identity(directory / path)
+            for path in (
+                "config.json",
+                "checkpoint/best_model.pt",
+                "checkpoint/labels.txt",
+            )
+        ]
+        mappings["birdcode"] = _digest(analyzer._birdcode_mapping)
+    low_codes = ()
+    if not analyzer.global_catalog and settings.low_band_classifier:
+        low_codes = ("RUGR", "SPGR")
+        checkpoints["low_band"] = _models(settings.low_band_ckpt_folder, None, backend)
+        auxiliary = load_auxiliary_config(
+            "low_band.yaml", data_root=Path(settings.occurrence_pickle).parent.parent
+        )
+        inference["low_band"] = util.cfg_to_pure(auxiliary)
+
+    return FrameCache(
+        root,
+        CacheConfig(
+            scope="global" if analyzer.global_catalog else "canada",
+            model_mode=analyzer.model_mode,
+            model_count=count,
+            checkpoints=checkpoints,
+            class_codes=tuple(c.model_code for c in analyzer.class_mgr.all_classes()),
+            frame_rate=cfg.train.sed_fps,
+            weights=analyzer._weight_overrides,
+            calibration=calibration,
+            mappings=mappings,
+            inference=inference,
+            start_seconds=float(start_seconds),
+            low_band_codes=low_codes,
+        ),
+    )

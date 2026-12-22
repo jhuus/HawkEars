@@ -1,0 +1,135 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from britekit.core.score_labeler import ScoreLabeler
+
+from hawkears.core import analyzer, class_manager
+from hawkears.core.config import HawkEarsBaseConfig
+
+
+@pytest.fixture
+def recordings(tmp_path, monkeypatch):
+    root = tmp_path / "audio"
+    root.mkdir()
+    for name in ("a.wav", "b.wav"):
+        (root / name).touch()
+    rows = [("Robin", "AMRO", "Robin", "AMRO"), ("Grouse", "RUGR", "Grouse", "RUGR")]
+    monkeypatch.setattr(class_manager, "checkpoint_class_rows", lambda cfg: rows)
+    monkeypatch.setattr(analyzer.util, "get_device", lambda: "cpu")
+    events = []
+
+    class Predictor(ScoreLabeler):
+        def __init__(self, directory, cfg):
+            super().__init__(cfg, *map(list, zip(*rows)))
+            events.append("load")
+            self.audio = SimpleNamespace(
+                seconds=lambda: 1.0, set_config=lambda *a, **kw: None
+            )
+
+        def get_overlapping_scores(self, path, starts, *, return_coverage=False):
+            events.append(Path(path).name)
+            scores = np.tile(np.array([0.9, 0.7], dtype=np.float32), (10, 1))
+            return (scores, np.ones(10, dtype=bool)) if return_coverage else scores
+
+        def save_manifest(self, path):
+            pass
+
+    monkeypatch.setattr(analyzer, "Predictor", Predictor)
+
+    def run(*, include=None, threshold=0.5, threads=1, cache=True, count=1):
+        cfg = HawkEarsBaseConfig()
+        cfg.misc.ckpt_folder = str(tmp_path)
+        cfg.hawkears.exclude_list = None
+        cfg.hawkears.low_band_classifier = False
+        cfg.infer.label_field = "names"
+        cfg.infer.max_models = count
+        cfg.infer.num_threads = threads
+        cfg.infer.min_score = threshold
+        cfg.train.sed_fps = 10
+        worker = analyzer.Analyzer(cfg, include)
+        events.clear()
+        completed = []
+        result = worker.run(
+            str(root),
+            str(tmp_path),
+            [],
+            quiet=True,
+            return_results=True,
+            cache=cache,
+            recording_callback=completed.append,
+        )
+        assert len(completed) == result.recording_count
+        return worker, result
+
+    return root, events, run
+
+
+def test_filters_reapplied_without_predictors(recordings):
+    root, events, run = recordings
+    worker, first = run(include=["Robin"], threshold=0.8)
+    assert worker.cache_misses == 2
+    assert {d.species for d in first.detections} == {"Robin"}
+    worker, second = run(include=["Grouse"], threads=2)
+    assert not events
+    assert worker.cache_hits == 2
+    assert worker.audio_seconds == 2
+    assert {d.species for d in second.detections} == {"Grouse"}
+    _, fresh = run(include=["Grouse"], cache=False)
+    assert fresh == second
+    assert "load" in events
+    worker, _ = run(count=2)
+    assert worker.cache_misses == 2
+
+
+def test_mixed_hits_and_recovery(recordings):
+    root, events, run = recordings
+    worker, _ = run()
+    (root / "b.wav").write_bytes(b"modified")
+    (root / "c.wav").touch()
+    worker, _ = run()
+    assert worker.cache_hits == 1
+    assert sorted(events) == ["b.wav", "c.wav", "load"]
+    next(worker.frame_cache.directory.glob("*.npz")).write_bytes(b"broken")
+    worker, _ = run()
+    assert (worker.cache_hits, worker.cache_misses) == (2, 1)
+    run()
+    assert not events
+
+
+def test_discovery_skips_cache(recordings):
+    root, _, run = recordings
+    worker, _ = run()
+    (worker.frame_cache.directory / "stray.wav").touch()
+    assert len(analyzer.find_recording_paths(str(root), recurse=True)) == 2
+
+
+def test_low_band_reuses_both_columns_and_respects_selection():
+    from unittest.mock import Mock
+    from hawkears.core.frame_cache import FrameData
+    from hawkears.heuristics.canada.main import CanadaHeuristicsManager
+    from hawkears.heuristics.canada.low_band import LowBandHeuristics
+
+    manager = CanadaHeuristicsManager.__new__(CanadaHeuristicsManager)
+    manager.process_remaining = Mock()
+    handler = LowBandHeuristics.__new__(LowBandHeuristics)
+    manager.low_band = handler
+    handler.enabled = False
+    handler.cache_indexes = [1, 0]
+    handler.class_indexes = [(1, 0)]
+    handler.predict = Mock(return_value=np.array([[0.8, 0.9], [0.7, 0.6]]))
+    data = FrameData(
+        np.zeros((2, 2)), 0.2, coverage=np.array([[True, True], [True, False]])
+    )
+    assert not manager.populate_low_band(data, "test.wav", 0, None, False)
+    handler.enabled = True
+    assert manager.populate_low_band(data, "test.wav", 0, None, False)
+    manager.process_cached("test.wav", data, 0)
+    np.testing.assert_array_equal(data.scores, [[0.9, 0], [0.6, 0]])
+    data.scores.fill(0)
+    handler.class_indexes = [(0, 1)]
+    assert not manager.populate_low_band(data, "test.wav", 0, None, False)
+    manager.process_cached("test.wav", data, 0)
+    np.testing.assert_array_equal(data.scores, [[0, 0.8], [0, 0]])
+    handler.predict.assert_called_once()

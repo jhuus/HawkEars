@@ -17,6 +17,8 @@ import pandas as pd
 from britekit import util
 from britekit.core.exceptions import InferenceError
 
+from hawkears.core.frame_cache import CACHE_DIRECTORY, FrameData
+from hawkears.core.inference_cache import create_cache
 from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager, checkpoint_class_rows
 from hawkears.core.analysis_result import (
@@ -69,6 +71,8 @@ def find_recording_paths(input_path: str, recurse: bool = False) -> list[str]:
     recording_paths = util.get_audio_files(input_path)
     if recurse:
         for subdir in next(os.walk(input_path))[1]:
+            if subdir == CACHE_DIRECTORY:
+                continue
             recording_paths.extend(
                 find_recording_paths(os.path.join(input_path, subdir), recurse=True)
             )
@@ -82,6 +86,7 @@ class Analyzer:
     Basic inference logic using Predictor class, with multi-threading and multi-recording support.
     """
 
+    frame_cache = None
     do_frames = False
     global_catalog = None
     model_mode = "hawkears"
@@ -211,6 +216,11 @@ class Analyzer:
         if not issubclass(cls, HeuristicsManager):
             raise TypeError(f"{class_path} must subclass HeuristicsManager")
 
+        if self.frame_cache is not None:
+            from hawkears.heuristics.canada.main import CanadaHeuristicsManager
+
+            if cls is CanadaHeuristicsManager:
+                return cls(self.cfg, self.class_mgr, self.occur_mgr, None, cache=True)
         return cls(self.cfg, self.class_mgr, self.occur_mgr, audio)
 
     @staticmethod
@@ -243,6 +253,17 @@ class Analyzer:
 
             torch.mps.synchronize()
         self.inference_started_at = perf_counter()
+
+    def _score_labeler(self, classes):
+        from britekit.core.score_labeler import ScoreLabeler
+
+        return ScoreLabeler(
+            self.class_mgr.cfg,
+            [entry.name for entry in classes],
+            [entry.code for entry in classes],
+            [entry.alt_name for entry in classes],
+            [entry.alt_code for entry in classes],
+        )
 
     def _process_recordings(
         self,
@@ -280,17 +301,23 @@ class Analyzer:
             or self.return_results
             or self.recording_callback is not None
         )
-        with worker_models.startup() if worker_models is not None else nullcontext():
+        cache = self.frame_cache
+        predictor = labeler = projection = weights = first_frame = None
+        external = {}
+        mappings = {}
+        decode_errors = ()
+        codes = []
+        initialized = False
+
+        def initialize_predictors():
+            nonlocal predictor, labeler, projection, weights, first_frame
+            nonlocal external, mappings, decode_errors, codes, initialized
             predictor = (
                 Predictor(self.cfg.misc.ckpt_folder, cfg=self.cfg)
                 if "hawkears" in self.model_families
                 else None
             )
             labeler = predictor
-            external = {}
-            mappings = {}
-            decode_errors = ()
-            projection = None
             if self.global_catalog or self.model_families != ("hawkears",):
                 from britekit.core.frame_grid import frame_count
 
@@ -324,15 +351,24 @@ class Analyzer:
                     self.model_families, codes, self._weight_overrides
                 )
                 if labeler is None:
-                    from britekit.core.score_labeler import ScoreLabeler
+                    labeler = self._score_labeler(classes)
+            initialized = True
 
-                    labeler = ScoreLabeler(
-                        self.class_mgr.cfg,
-                        [entry.name for entry in classes],
-                        [entry.code for entry in classes],
-                        [entry.alt_name for entry in classes],
-                        [entry.alt_code for entry in classes],
-                    )
+        # Cold workers retain the coordinated CUDA startup. A worker starting
+        # with a hit defers its predictors until its first missing or bad entry.
+        with worker_models.startup() if worker_models is not None else nullcontext():
+            if cache is None or not cache.contains(
+                cache.snapshot(Path(recording_paths[0]).resolve())
+            ):
+                initialize_predictors()
+            else:
+                classes = self.class_mgr.all_classes()
+                codes = [entry.model_code for entry in classes]
+                labeler = self._score_labeler(classes)
+                if "birdnet" in self.model_families:
+                    mappings["birdnet"] = self._birdnet_snapshot[1]
+                if "birdcode" in self.model_families:
+                    mappings["birdcode"] = self._birdcode_mapping
             heuristics_manager = (
                 self._load_heuristics_manager(
                     predictor.audio if predictor is not None else None
@@ -350,7 +386,7 @@ class Analyzer:
         # model 3 uses [-1.0, 2.0, 5.0, ...].
         end_offset = start_seconds + self.cfg.audio.spec_duration - 0.5
 
-        if predictor is None:
+        if "hawkears" not in self.model_families:
             initial_start_times = []
         elif self.cfg.infer.max_models == 12:
             # models will be paired up, 6 per segment at 1/2-second intervals
@@ -409,147 +445,202 @@ class Analyzer:
             if progress is None and not self.quiet:
                 logging.info(f"[Thread {thread_num}] Processing {recording_path}")
 
-            coverage = available = None
-            decode_options = {}
-            if len(self.model_families) > 1:
-                from britekit.core.audio import decode_audio
-
-                try:
-                    decode_options["decoded_audio"] = decode_audio(recording_path)
-                except (OSError, RuntimeError, ValueError) as exc:
-                    if not skip_unreadable:
-                        raise InferenceError(
-                            f'Could not load recording "{recording_path}": {exc}'
-                        ) from exc
-                    logger.warning(
-                        "Skipping unreadable recording %s: %s", recording_path, exc
-                    )
-                    if progress is not None:
-                        progress.advance(task_id, file_sizes.get(recording_path, 0))
-                    continue
-            if predictor is None:
-                frame_map = None
-            elif top:
-                _, frame_map, _ = predictor.get_recording_scores(recording_path)
-                if projection is not None and frame_map is not None:
-                    coverage = np.ones(len(frame_map), dtype=bool)
-            elif (
-                self.do_frames
-                or external
-                or projection
-                or self._hawk_platt[:2] != (1, 0)
-            ):
-                scored = predictor.get_overlapping_scores(
-                    recording_path,
-                    initial_start_times,
-                    return_coverage=True,
-                    **decode_options,
-                )
-                frame_map, coverage = (None, None) if scored is None else scored
-            else:
-                frame_map = predictor.get_overlapping_scores(
-                    recording_path, initial_start_times
-                )
-
-            hawk_decode_error = (
-                getattr(predictor.audio, "load_error", None)
-                if frame_map is None and predictor is not None
-                else None
+            recording = (
+                cache.snapshot(Path(recording_path).resolve()) if cache else None
             )
-            if (
-                external or (projection and frame_map is not None)
-            ) and hawk_decode_error is None:
-                maps = []
-                duration = None
-                if frame_map is not None:
-                    duration = predictor.audio.seconds()
-                    hawk_scores = scale_scores(frame_map, self._hawk_platt)
-                    if projection:
-                        maps.append(
-                            (
-                                projection.apply(hawk_scores),
-                                coverage,
-                                projection.coverage,
-                            )
-                        )
+            data = cache.load(recording) if cache else None
+            if cache:
+                with self._progress_lock:
+                    if data is None:
+                        self.cache_misses += 1
                     else:
-                        maps.append(
-                            (hawk_scores, coverage, np.ones(len(codes), dtype=bool))
+                        self.cache_hits += 1
+            cache_miss = data is None
+            if data is not None:
+                frame_map, coverage, available = (
+                    data.scores,
+                    data.frame_coverage,
+                    data.coverage,
+                )
+                audio_seconds = data.audio_seconds
+            else:
+                if not initialized:
+                    initialize_predictors()
+                coverage = available = None
+                decode_options = {}
+                if len(self.model_families) > 1:
+                    from britekit.core.audio import decode_audio
+
+                    try:
+                        decode_options["decoded_audio"] = decode_audio(recording_path)
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        if not skip_unreadable:
+                            raise InferenceError(
+                                f'Could not load recording "{recording_path}": {exc}'
+                            ) from exc
+                        logger.warning(
+                            "Skipping unreadable recording %s: %s", recording_path, exc
                         )
-                try:
-                    for family, backend in external.items():
-                        result = backend.get_frame_map(
-                            recording_path,
-                            start_seconds=start_seconds,
-                            recording_duration_sec=duration,
-                            **decode_options,
-                        )
-                        maps.append(
-                            (
-                                scale_scores(
-                                    result.scores, self._external_platt[family]
-                                ),
-                                result.frame_coverage,
-                                result.class_coverage,
+                        if progress is not None:
+                            progress.advance(task_id, file_sizes.get(recording_path, 0))
+                        continue
+                if predictor is None:
+                    frame_map = None
+                elif top:
+                    _, frame_map, _ = predictor.get_recording_scores(recording_path)
+                    if projection is not None and frame_map is not None:
+                        coverage = np.ones(len(frame_map), dtype=bool)
+                elif (
+                    self.do_frames
+                    or cache is not None
+                    or external
+                    or projection
+                    or self._hawk_platt[:2] != (1, 0)
+                ):
+                    scored = predictor.get_overlapping_scores(
+                        recording_path,
+                        initial_start_times,
+                        return_coverage=True,
+                        **decode_options,
+                    )
+                    frame_map, coverage = (None, None) if scored is None else scored
+                else:
+                    frame_map = predictor.get_overlapping_scores(
+                        recording_path, initial_start_times
+                    )
+
+                hawk_decode_error = (
+                    getattr(predictor.audio, "load_error", None)
+                    if frame_map is None and predictor is not None
+                    else None
+                )
+                if (
+                    external or (projection and frame_map is not None)
+                ) and hawk_decode_error is None:
+                    maps = []
+                    duration = None
+                    if frame_map is not None:
+                        duration = predictor.audio.seconds()
+                        hawk_scores = scale_scores(frame_map, self._hawk_platt)
+                        if projection:
+                            maps.append(
+                                (
+                                    projection.apply(hawk_scores),
+                                    coverage,
+                                    projection.coverage,
+                                )
                             )
+                        else:
+                            maps.append(
+                                (hawk_scores, coverage, np.ones(len(codes), dtype=bool))
+                            )
+                    try:
+                        for family, backend in external.items():
+                            result = backend.get_frame_map(
+                                recording_path,
+                                start_seconds=start_seconds,
+                                recording_duration_sec=duration,
+                                **decode_options,
+                            )
+                            maps.append(
+                                (
+                                    scale_scores(
+                                        result.scores, self._external_platt[family]
+                                    ),
+                                    result.frame_coverage,
+                                    result.class_coverage,
+                                )
+                            )
+                    except decode_errors as exc:
+                        if not skip_unreadable:
+                            raise
+                        logger.warning("Skipping unreadable recording: %s", exc)
+                        if progress is not None:
+                            progress.advance(task_id, file_sizes.get(recording_path, 0))
+                        continue
+                    frame_map, available = combine_scores(
+                        maps,
+                        weights=weights[-len(maps) :] if weights else None,
+                        first_frame=first_frame,
+                    )
+                    coverage = available.any(axis=1)
+
+                if frame_map is None:
+                    audio_error = hawk_decode_error
+                    logger.warning(
+                        "No predictions generated for %s (length=%.2f seconds, "
+                        "audio_error=%s)",
+                        recording_path,
+                        predictor.audio.seconds(),
+                        audio_error,
+                    )
+                    if audio_error is not None and not skip_unreadable:
+                        raise InferenceError(
+                            f'Could not load recording "{recording_path}": '
+                            f"{audio_error or 'unknown audio decoding error'}"
                         )
-                except decode_errors as exc:
-                    if not skip_unreadable:
-                        raise
-                    logger.warning("Skipping unreadable recording: %s", exc)
                     if progress is not None:
                         progress.advance(task_id, file_sizes.get(recording_path, 0))
+                    if audio_error is not None:
+                        logger.warning(
+                            "Skipping unreadable recording %s", recording_path
+                        )
+                        continue
+                    if progress is None and not self.quiet:
+                        logging.info(
+                            f"No predictions generated for {recording_path} (length = {predictor.audio.seconds():.2f} seconds)"
+                        )
+                    if self.recording_callback is not None:
+                        self.recording_callback(
+                            AnalysisRecordingResult(Path(recording_path), ())
+                        )
+                    self._recording_finished(recording_path, progress_callback)
                     continue
-                frame_map, available = combine_scores(
-                    maps,
-                    weights=weights[-len(maps) :] if weights else None,
-                    first_frame=first_frame,
+
+                # Count each input once, before low-band processing resamples it.
+                # Standalone external backends expose a recording-relative frame grid.
+                duration_sec = (
+                    predictor.audio.seconds()
+                    if predictor is not None
+                    else len(frame_map) / self.cfg.train.sed_fps
                 )
-                coverage = available.any(axis=1)
+                audio_seconds = max(0.0, duration_sec - start_seconds)
 
-            if frame_map is None:
-                audio_error = hawk_decode_error
-                logger.warning(
-                    "No predictions generated for %s (length=%.2f seconds, "
-                    "audio_error=%s)",
-                    recording_path,
-                    predictor.audio.seconds(),
-                    audio_error,
+                if (
+                    not external
+                    and not projection
+                    and self._hawk_platt[:2] != (1.0, 0.0)
+                ):
+                    frame_map = scale_scores(frame_map, self._hawk_platt)
+                    if coverage is not None:
+                        frame_map[~coverage] = 0
+
+                if cache:
+                    data = FrameData(frame_map, audio_seconds, coverage, available)
+
+            cached_heuristics = False
+            if cache:
+                from hawkears.heuristics.canada.main import CanadaHeuristicsManager
+
+                cached_heuristics = isinstance(
+                    heuristics_manager, CanadaHeuristicsManager
                 )
-                if audio_error is not None and not skip_unreadable:
-                    raise InferenceError(
-                        f'Could not load recording "{recording_path}": '
-                        f"{audio_error or 'unknown audio decoding error'}"
+                added_low_band = False
+                if cached_heuristics and len(frame_map):
+                    added_low_band = heuristics_manager.populate_low_band(
+                        data,
+                        recording_path,
+                        start_seconds,
+                        (
+                            predictor.audio
+                            if cache_miss and predictor is not None
+                            else None
+                        ),
+                        "hawkears" in self.model_families,
                     )
-                if progress is not None:
-                    progress.advance(task_id, file_sizes.get(recording_path, 0))
-                if audio_error is not None:
-                    logger.warning("Skipping unreadable recording %s", recording_path)
-                    continue
-                if progress is None and not self.quiet:
-                    logging.info(
-                        f"No predictions generated for {recording_path} (length = {predictor.audio.seconds():.2f} seconds)"
-                    )
-                if self.recording_callback is not None:
-                    self.recording_callback(
-                        AnalysisRecordingResult(Path(recording_path), ())
-                    )
-                self._recording_finished(recording_path, progress_callback)
-                continue
-
-            # Count each input once, before low-band processing resamples it.
-            # Standalone external backends expose a recording-relative frame grid.
-            duration_sec = (
-                predictor.audio.seconds()
-                if predictor is not None
-                else len(frame_map) / self.cfg.train.sed_fps
-            )
-            audio_seconds = max(0.0, duration_sec - start_seconds)
-
-            if not external and not projection and self._hawk_platt[:2] != (1.0, 0.0):
-                frame_map = scale_scores(frame_map, self._hawk_platt)
-                if coverage is not None:
-                    frame_map[~coverage] = 0
+                # All subsequent heuristics and filters mutate scores in place.
+                if cache_miss or added_low_band:
+                    cache.save(recording, data)
 
             recording_stem = getattr(self, "_output_names", {}).get(
                 recording_path, Path(recording_path).stem
@@ -563,7 +654,11 @@ class Analyzer:
                     scores=frame_map,
                     frame_coverage=coverage,
                     class_codes=np.asarray(
-                        codes if external or projection else predictor.class_codes,
+                        (
+                            codes
+                            if external or projection or not initialized
+                            else predictor.class_codes
+                        ),
                         dtype=str,
                     ),
                     frame_rate=labeler.cfg.train.sed_fps,
@@ -579,7 +674,11 @@ class Analyzer:
 
             if heuristics_manager is not None and len(frame_map):
                 try:
-                    if available is None:
+                    if cached_heuristics:
+                        heuristics_manager.process_cached(
+                            recording_path, data, start_seconds
+                        )
+                    elif available is None:
                         heuristics_manager.process_recording(
                             recording_path, frame_map, start_seconds
                         )
@@ -678,7 +777,7 @@ class Analyzer:
                 break
 
         if thread_num == 1:
-            if not external and not projection:
+            if initialized and not external and not projection:
                 predictor.save_manifest(output_path)
             else:
                 self._save_external_manifest(output_path, predictor, mappings)
@@ -700,7 +799,7 @@ class Analyzer:
                 {"name": entry.name, "code": entry.model_code}
                 for entry in self.class_mgr.all_classes()
             ]
-            if predictor is not None:
+            if "hawkears" in self.model_families:
                 metadata["hawkears_mapping_version"] = self.global_catalog.hawkears[
                     "mapping_version"
                 ]
@@ -715,15 +814,21 @@ class Analyzer:
                     zip(("slope", "intercept", "epsilon"), self._external_platt[family])
                 ),
             }
+        if predictor is None and "hawkears" in self.model_families and self.frame_cache:
+            metadata["hawkears_checkpoints"] = self.frame_cache.config.checkpoints[
+                "hawkears"
+            ]
+            metadata["audio"] = cfg_to_pure(self.cfg.audio)
+        if "hawkears" in self.model_families:
+            metadata["hawkears_platt"] = dict(
+                zip(("slope", "intercept", "epsilon"), self._hawk_platt)
+            )
         if "birdnet" in mappings:
             metadata["birdnet"].update(
                 segment_seconds=3.0,
                 overlap_seconds=self.cfg.hawkears.birdnet_overlap_seconds,
             )
         if predictor is not None:
-            metadata["hawkears_platt"] = dict(
-                zip(("slope", "intercept", "epsilon"), self._hawk_platt)
-            )
             predictor.save_manifest(output_path, metadata=metadata)
         else:
             import yaml
@@ -1027,6 +1132,7 @@ class Analyzer:
         occurrence_metadata: Optional[Mapping[str, Mapping[str, object]]] = None,
         skip_unreadable: bool = False,
         pause_callback: Optional[Callable[[], bool]] = None,
+        cache: bool = False,
     ) -> AnalysisResult | None:
         """
         Run inference.
@@ -1051,6 +1157,7 @@ class Analyzer:
         - occurrence_metadata: Immutable location and date values keyed by recording
           path. When supplied, these values take precedence over a configured file list.
         - skip_unreadable: Log and skip recordings that fail to decode.
+        - cache: Reuse unfiltered frame scores in the recording directory, except for top previews.
 
         If recording stems collide, output files follow the input directory layout
         and retain audio extensions (e.g. site/bird.wav_scores.txt). CSV recording
@@ -1071,6 +1178,13 @@ class Analyzer:
         input_root = Path(input_path)
         if input_root.is_file():
             input_root = input_root.parent
+        self.cache_hits = self.cache_misses = 0
+        self.frame_cache = None
+        if cache and not top:
+            try:
+                self.frame_cache = create_cache(self, input_root, start_seconds)
+            except (OSError, ValueError, TypeError) as exc:
+                logger.warning("Frame cache unavailable: %s", exc)
         self.check_occurrence = False
         self.occur_mgr: Optional[OccurrenceManager] = None
 

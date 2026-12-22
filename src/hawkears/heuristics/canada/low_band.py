@@ -37,6 +37,8 @@ class LowBandHeuristics:
         occur_mgr: OccurrenceManager,
         audio: Audio | None,
         device: str,
+        *,
+        defer_predictor=False,
     ):
         self.enabled = False
         if not cfg.hawkears.low_band_classifier:
@@ -82,10 +84,21 @@ class LowBandHeuristics:
             self.enabled = False
             return
 
-        self.predictor = Predictor(self.cfg.misc.ckpt_folder, device, self.cfg)
+        self.device = device
+        self.predictor = None
+        self.cache_indexes = [
+            (
+                low_band_class_mgr.class_info_by_code(code).index
+                if low_band_class_mgr.class_info_by_code(code)
+                else None
+            )
+            for code in ("RUGR", "SPGR")
+        ]
+        if not defer_predictor:
+            self.predictor = Predictor(self.cfg.misc.ckpt_folder, device, self.cfg)
 
         self.shared_audio = audio is not None
-        if audio is not None:
+        if audio is not None and self.predictor is not None:
             self.predictor.audio = audio
 
     def __call__(
@@ -104,6 +117,16 @@ class LowBandHeuristics:
         if not self.enabled:
             return
 
+        scores = self.predict(recording_path, start_seconds)
+        if scores is not None:
+            self.apply(frame_map, scores, coverage)
+
+    def predict(self, recording_path, start_seconds, audio=None):
+        if self.predictor is None:
+            self.predictor = Predictor(self.cfg.misc.ckpt_folder, self.device, self.cfg)
+        if audio is not None:
+            self.predictor.audio = audio
+            self.shared_audio = True
         if self.shared_audio:
             # Resample with the checkpoint settings resolved by Predictor.
             # The inherited main-model config can enable dB conversion here.
@@ -118,10 +141,30 @@ class LowBandHeuristics:
             )
             return
 
+        return low_band_frame_map
+
+    def cache_scores(self, recording_path, start_seconds, audio):
+        scores = self.predict(recording_path, start_seconds, audio)
+        if scores is None:
+            return None
+        return np.column_stack(
+            [
+                (
+                    scores[:, index]
+                    if index is not None
+                    else np.zeros(len(scores), dtype=scores.dtype)
+                )
+                for index in self.cache_indexes
+            ]
+        )
+
+    def apply(self, frame_map, low_band_frame_map, coverage, *, cached=False):
         # shape = (num_frames, num_classes) and occasionally the two maps
         # differ by one or two frames
         num_frames = min(frame_map.shape[0], low_band_frame_map.shape[0])
         for from_idx, to_idx in self.class_indexes:
+            if cached:
+                from_idx = self.cache_indexes.index(from_idx)
             assert (
                 to_idx < frame_map.shape[1] and from_idx < low_band_frame_map.shape[1]
             )

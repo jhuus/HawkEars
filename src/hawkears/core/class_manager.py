@@ -17,6 +17,26 @@ def checkpoint_class_rows(cfg: HawkEarsBaseConfig):
     ckpt_paths = sorted(glob.glob(os.path.join(cfg.misc.ckpt_folder, "*.ckpt")))
     if not ckpt_paths:
         raise Exception(f"Error. No checkpoints found in {cfg.misc.ckpt_folder}")
+    # Read just the class metadata without constructing a network on cache hits.
+    import torch
+    import pickle
+
+    try:
+        metadata = torch.load(
+            ckpt_paths[0], map_location="meta", mmap=True, weights_only=True
+        )["hyper_parameters"]
+        return list(
+            zip(
+                *(
+                    metadata["train_class_" + key]
+                    for key in ("names", "codes", "alt_names", "alt_codes")
+                ),
+                strict=True,
+            )
+        )
+    except (KeyError, TypeError, RuntimeError, pickle.UnpicklingError, EOFError):
+        # Older checkpoints can require the BriteKit compatibility loader.
+        pass
     model = load_from_checkpoint(ckpt_paths[0])
     return list(
         zip(

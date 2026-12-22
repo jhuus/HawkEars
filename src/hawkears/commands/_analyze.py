@@ -105,6 +105,7 @@ def analyze(
     skip_unreadable: bool = False,
     timing_callback: Optional[Callable[[AnalysisTiming], None]] = None,
     pause_callback: Optional[Callable[[], bool]] = None,
+    cache: bool = False,
 ) -> AnalysisResult | None:
     """
     Run inference on audio recordings to detect and classify sounds.
@@ -163,6 +164,7 @@ def analyze(
       recording path. These take precedence over filelist when provided.
     - include_names: Optional authoritative collection of model class names to include,
       avoiding an include-list file and the configured default exclusion list.
+    - cache: Reuse pre-heuristic frame scores across runs on the same recordings.
     - raise_errors: Re-raise inference and validation errors for application callers.
     - data_root: Explicit HawkEars data directory. If omitted, legacy
       current-directory discovery is retained.
@@ -395,6 +397,7 @@ def analyze(
             occurrence_metadata=occurrence_metadata,
             skip_unreadable=skip_unreadable,
             pause_callback=pause_callback,
+            **({"cache": True} if cache else {}),
         )
 
         if not quiet or timing_callback is not None:

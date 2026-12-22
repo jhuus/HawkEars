@@ -25,13 +25,17 @@ class CanadaHeuristicsManager(HeuristicsManager):
         class_mgr: ClassManager,
         occur_mgr: OccurrenceManager,
         audio: Audio | None,
+        *,
+        cache=False,
     ):
         super().__init__()
         self.cfg = cfg
         self.class_mgr = class_mgr
         self.device = get_device()
 
-        self.low_band = LowBandHeuristics(cfg, class_mgr, occur_mgr, audio, self.device)
+        self.low_band = LowBandHeuristics(
+            cfg, class_mgr, occur_mgr, audio, self.device, defer_predictor=cache
+        )
         self.soundalike = SoundAlikeHeuristics(
             cfg, class_mgr, occur_mgr, audio, self.device
         )
@@ -60,6 +64,32 @@ class CanadaHeuristicsManager(HeuristicsManager):
 
         # The sequence matters: add low-band evidence before checking soundalikes.
         self.low_band(recording_path, frame_map, start_seconds, coverage=coverage)
+        self.process_remaining(recording_path, frame_map, start_seconds, coverage)
+
+    def populate_low_band(
+        self, data, recording_path, start_seconds, audio, uses_hawkears
+    ):
+        """Compute both grouse columns only when at least one is requested."""
+        if not self.low_band.enabled or data.low_band is not None:
+            return False
+        if uses_hawkears and audio is None:
+            # Reproduce the shared-audio resampling path on a main-cache hit.
+            audio = Audio(cfg=self.cfg)
+            audio.use_sparse_mel = True
+            audio.load(recording_path)
+            if audio.signal is None:
+                return False
+        data.low_band = self.low_band.cache_scores(recording_path, start_seconds, audio)
+        return data.low_band is not None
+
+    def process_cached(self, recording_path, data, start_seconds):
+        if self.low_band.enabled and data.low_band is not None:
+            self.low_band.apply(data.scores, data.low_band, data.coverage, cached=True)
+        self.process_remaining(
+            recording_path, data.scores, start_seconds, data.coverage
+        )
+
+    def process_remaining(self, recording_path, frame_map, start_seconds, coverage):
         self.soundalike(recording_path, frame_map, start_seconds, coverage=coverage)
         self.boost(recording_path, frame_map, start_seconds)
         self.lower(recording_path, frame_map, start_seconds)
