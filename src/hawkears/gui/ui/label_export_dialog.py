@@ -16,7 +16,12 @@ from hawkears.gui.ui.export_selection import ExportSelection
 
 class LabelExportDialog(QDialog):
     def __init__(
-        self, run_label: str, *, parent: QWidget | None = None, preview_counter=None
+        self,
+        run_label: str,
+        *,
+        analysis_scope: str = "canada",
+        parent: QWidget | None = None,
+        preview_counter=None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Export audio labels"))
@@ -44,7 +49,12 @@ class LabelExportDialog(QDialog):
         form.addRow(self.tr("Format"), self.output_format)
 
         self.label_field = QComboBox()
-        self.label_field.addItem(self.tr("Species code"), "code")
+        if analysis_scope == "global":
+            self.label_field.addItem(self.tr("eBird code or BirdNET ID"), "code")
+            self.label_field.addItem(self.tr("BirdNET ID"), "alt_code")
+        else:
+            self.label_field.addItem(self.tr("Species code"), "code")
+            self.label_field.addItem(self.tr("eBird code"), "alt_code")
         self.label_field.addItem(self.tr("Common name"), "common_name")
         self.label_field.addItem(self.tr("Scientific name"), "scientific_name")
         form.addRow(self.tr("Label"), self.label_field)

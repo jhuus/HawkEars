@@ -180,6 +180,10 @@ class DetectionResult:
     location_name: Optional[str]
     review_verdict: Optional[ReviewVerdict]
     review_notes: str
+    species_code: str | None = None
+    scientific_name: str | None = None
+    birdnet_id: str | None = None
+    ebird_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -279,6 +283,7 @@ class SpeciesReport:
     uncertain_count: int
     correction_count: int
     additional_annotation_count: int
+    birdnet_id: str | None = None
 
     @property
     def needs_review_count(self) -> int:
@@ -336,3 +341,4 @@ class LabelExportDetection:
     low_frequency_hz: Optional[int]
     high_frequency_hz: Optional[int]
     additional_species: bool
+    birdnet_id: str | None = None

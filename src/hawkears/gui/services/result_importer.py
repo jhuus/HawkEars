@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Sequence
 
 from hawkears.gui.database.records import SpeciesDefinition
+from hawkears.gui.services.species_selection import SpeciesLookup
 
 CSV_COLUMNS = {"recording", "name", "start_time", "end_time", "score"}
 
@@ -47,16 +48,14 @@ def parse_hawkears_output(
     if not root.is_dir():
         raise ValueError(f"Import directory does not exist: {root}")
     recording_lookup = _recording_lookup(recording_paths, recording_root)
-    species_lookup = _species_lookup(class_catalog)
+    lookup = SpeciesLookup(class_catalog)
 
     csv_files = [path for path in root.rglob("*.csv") if _is_hawkears_csv(path)]
     preferred_csv = [path for path in csv_files if path.name.casefold() == "scores.csv"]
     if preferred_csv:
         csv_files = preferred_csv
     if csv_files:
-        detections = _parse_csv_files(
-            sorted(csv_files), recording_lookup, species_lookup
-        )
+        detections = _parse_csv_files(sorted(csv_files), recording_lookup, lookup)
         return ParsedImport("csv", tuple(sorted(csv_files)), tuple(detections))
 
     label_files = sorted(
@@ -68,9 +67,7 @@ def parse_hawkears_output(
         raise ValueError(
             "No HawkEars CSV output or HawkEars Audacity label files were found."
         )
-    detections = _parse_audacity_files(
-        label_files, recording_lookup, species_lookup, root
-    )
+    detections = _parse_audacity_files(label_files, recording_lookup, lookup, root)
     return ParsedImport("audacity", tuple(label_files), tuple(detections))
 
 
@@ -124,27 +121,10 @@ def _recording_lookup(
     return lookup
 
 
-def _species_lookup(
-    class_catalog: Sequence[SpeciesDefinition],
-) -> dict[str, SpeciesDefinition]:
-    result: dict[str, SpeciesDefinition] = {}
-    for species in class_catalog:
-        for value in (
-            species.common_name,
-            species.class_name,
-            species.scientific_name,
-            species.species_code,
-            species.ebird_code,
-        ):
-            if value:
-                result[value.strip().casefold()] = species
-    return result
-
-
 def _parse_csv_files(
     paths: Sequence[Path],
     recordings: dict[str, Path],
-    species: dict[str, SpeciesDefinition],
+    species: SpeciesLookup,
 ) -> list[ParsedDetection]:
     detections = []
     for path in paths:
@@ -170,7 +150,7 @@ def _parse_csv_files(
 def _parse_audacity_files(
     paths: Sequence[Path],
     recordings: dict[str, Path],
-    species: dict[str, SpeciesDefinition],
+    species: SpeciesLookup,
     output_root: Path,
 ) -> list[ParsedDetection]:
     detections = []
@@ -218,7 +198,7 @@ def _parsed_detection(
     raw_end: str,
     raw_score: str,
     recordings: dict[str, Path],
-    species: dict[str, SpeciesDefinition],
+    species: SpeciesLookup,
 ) -> ParsedDetection:
     recording_key = os.path.normcase(raw_recording.replace("\\", "/"))
     recording = recordings.get(recording_key)
@@ -231,11 +211,16 @@ def _parsed_detection(
             f"Recording '{raw_recording}' in {path}, line {row_number}, "
             "was not found uniquely in the project recording directory."
         )
-    definition = species.get(raw_species.casefold())
+    definition = species.resolve(raw_species)
+    if definition is None and raw_species in species:
+        raise ValueError(
+            f"Ambiguous species '{raw_species}' in {path}, line {row_number}. "
+            "Use a unique species code or BirdNET ID."
+        )
     if definition is None:
         raise ValueError(
             f"Species '{raw_species}' in {path}, line {row_number}, "
-            "was not found in data/classes.csv."
+            "was not found in the project species catalog."
         )
     try:
         start = float(raw_start)

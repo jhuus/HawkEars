@@ -85,7 +85,7 @@ CUDA GPU readings use the NVIDIA driver's `nvidia-smi` utility. HawkEars
 detects these providers automatically when present. Limits are off when
 HawkEars starts and can be set for the current application session.
 
-You can also import Audacity or CSV output created by the HawkEars command-line interface using **Import analysis results**.
+You can also import Audacity or CSV output created by the HawkEars command-line interface using **Import analysis results**. Imports keep only selected project targets. Before reimporting corrections or manual annotations, include those species in the target selection. Global imports accept eBird codes, BirdNET IDs, scientific names and common names. If a name matches several classes, use a unique code or the full name with its bracketed BirdNET ID.
 
 ![](images/GUI-AnalyzePage.png)
 
@@ -105,7 +105,7 @@ The location dialog is shown when you click **Configure location**:
 
 ## Results
 
-The Results page displays detections from an analysis run or review queue. **Time of day** is calculated from the recording timestamp, and is shown as `—` when no usable start time is available. **Detection offset** is the detection's position relative to the start of its recording. Results can be filtered by text, species and review status. Filters apply across all pages. Click a column heading to sort all matching detections in a run. Use **Previous page** and **Next page** to browse the matches.
+The Results page displays detections from an analysis run or review queue. **Time of day** is calculated from the recording timestamp, and is shown as `—` when no usable start time is available. **Detection offset** is the detection's position relative to the start of its recording. Results can be filtered by text, species and review status. Search for a common or scientific name, an exact species or eBird code, or a BirdNET ID. Hover over a species to see its identifiers. Filters apply across all pages. Click a column heading to sort all matching detections in a run. Use **Previous page** and **Next page** to browse the matches.
 
 Click **Review displayed results** to review matches across all pages. Review begins with the selected row, or the first displayed result if no row is selected. You can also double-click a row to begin there.
 
@@ -127,6 +127,8 @@ The following parameters apply to every sampling strategy:
 * **Minimum score** excludes lower-scoring detections. It cannot be lower than the minimum score used for the analysis run.
 * **Maximum per recording** limits the number of selected detections from any one recording.
 * **Minimum spacing** prevents selected detections in the same recording from starting too close together. For example, a value of 15 seconds ensures that selected start times are at least 15 seconds apart.
+
+Location and date strategies require the corresponding metadata for the selected species. Time-of-day sampling can also use timestamped recording names. When creating several queues together, only strategies available for every selected species appear.
 
 Some strategies display additional parameters:
 
@@ -184,7 +186,8 @@ The Review page displays a 10-second spectrogram around the detection. You can:
 * Increase playback gain or apply high-pass and low-pass filters. These controls affect playback only.
 * Drag on the spectrogram and click **Apply bounds** to revise the time and frequency bounds.
 * Mark the identification Correct, Incorrect or Uncertain.
-* Select a corrected species when the predicted species is wrong.
+* Select a corrected species when the predicted species is wrong. You can enter a unique common or scientific name, species code, eBird code or BirdNET ID.
+* Drag on the spectrogram and choose **Add detection** to save a separate manual annotation with its own species and time and frequency bounds. It appears under **All detections** without a model score. The original detection and its review stay unchanged.
 * Add optional notes, then save and stop or save and advance to the next result.
 
 Edits create a new detection revision. The original species and bounds remain available for reporting and export.
@@ -197,7 +200,9 @@ The Reports page summarizes analysis coverage, review queues and review progress
 
 **Export detections** creates a detailed CSV containing all detections or selected review states, optionally filtered by species or review queue.
 
-**Export audio labels** creates one Audacity label file or Raven selection table per recording, or a CSV for all recordings. You can export current reviewed results or the original analysis results, choose species codes, common names or scientific names for labels, and control which review states are included. Existing label files are overwritten by default. Clear **Overwrite existing labels** to stop instead when a planned output file already exists.
+Global reports include BirdNET IDs alongside public species codes. In global audio labels, the default is the eBird code when available and the BirdNET ID otherwise. Choose **BirdNET ID** for consistent global identifiers. Canadian projects use species codes by default and offer eBird codes as the alternate.
+
+**Export audio labels** creates one Audacity label file or Raven selection table per recording, or a CSV for all recordings. You can export current reviewed results or the original analysis results, choose default codes, alternate codes, common names or scientific names for labels, and control which review states are included. If recordings share a filename stem, exports use relative paths with file extensions to distinguish them. Existing label files are overwritten by default. Clear **Overwrite existing labels** to stop instead when a planned output file already exists.
 
 <p align="left">
   <img src="images/GUI-ReportsPage.png" width="1450">

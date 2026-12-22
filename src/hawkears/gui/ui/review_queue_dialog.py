@@ -102,6 +102,7 @@ class ReviewQueueSpeciesDialog(QDialog):
                     species.scientific_name or "",
                     species.species_code or "",
                     species.ebird_code or "",
+                    (species.canonical_key or "").removeprefix("birdnet:"),
                 )
             )
             self._list.item(index).setHidden(not visible)
@@ -154,10 +155,12 @@ class ReviewQueueDialog(QDialog):
         species: list[Species],
         *,
         minimum_score: float,
+        metadata: dict[int, set[str]] | None = None,
         multiple: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._metadata = metadata
         self._multiple = multiple
         self._selected_species = species
         self.setWindowTitle(
@@ -193,8 +196,9 @@ class ReviewQueueDialog(QDialog):
             form.setRowVisible(self.species, False)
             form.setRowVisible(self.name, False)
             explanation.setText(
-                self.tr("Set up one review queue per selected species (%1).")
-                .replace("%1", str(len(species)))
+                self.tr("Set up one review queue per selected species (%1).").replace(
+                    "%1", str(len(species))
+                )
             )
 
         self.min_score = QDoubleSpinBox()
@@ -358,6 +362,7 @@ class ReviewQueueDialog(QDialog):
         return self.tr("%1 review").replace("%1", species_name or self.tr("Detection"))
 
     def _species_changed(self, species_name: str) -> None:
+        self._populate_strategies()
         previous_automatic_name = self._automatic_name
         self._automatic_name = self._default_name(species_name)
         if self.name.text() == previous_automatic_name:
@@ -370,9 +375,35 @@ class ReviewQueueDialog(QDialog):
             self.accept()
 
     def _populate_strategies(self) -> None:
+        required = {
+            "location_first_date": "location_date",
+            "location_date": "location_date",
+            "location_date_high_score": "location_date",
+            "location_date_first_detection": "location_clock",
+            "diel_bins": "clock",
+        }
+        available = None
+        if self._metadata is not None:
+            ids = (
+                [item.id for item in self._selected_species]
+                if self._multiple
+                else [self.species.currentData()]
+            )
+            available = (
+                set.intersection(*(self._metadata.get(key, set()) for key in ids))
+                if ids
+                else set()
+            )
+        previous = self.ordering.currentData()
         self.ordering.clear()
         for label, value in self._strategies[str(self.goal.currentData())]:
-            self.ordering.addItem(label, value)
+            field = required.get(
+                value, "location" if value.startswith("location_") else None
+            )
+            if available is None or field is None or field in available:
+                self.ordering.addItem(label, value)
+        if self.ordering.findData(previous) >= 0:
+            self.ordering.setCurrentIndex(self.ordering.findData(previous))
 
     def _goal_changed(self) -> None:
         self._populate_strategies()
@@ -562,7 +593,10 @@ class ReviewQueueInfoDialog(QDialog):
             (self.tr("Queue name"), queue.name),
             (self.tr("Analysis run"), run_label),
             (self.tr("Species"), queue.species_name),
-            (self.tr("Sampling strategy"), strategy_labels.get(queue.ordering, queue.ordering)),
+            (
+                self.tr("Sampling strategy"),
+                strategy_labels.get(queue.ordering, queue.ordering),
+            ),
             (self.tr("Minimum score"), queue.min_score),
             (self.tr("Maximum per recording"), queue.max_per_recording),
             (self.tr("Minimum spacing (seconds)"), queue.min_spacing_ms / 1000),
@@ -586,7 +620,9 @@ class ReviewQueueInfoDialog(QDialog):
                 confirmation = self.tr("On, per location and date")
             else:
                 confirmation = self.tr("On, per location")
-            self._add_row(form, self.tr("Skip remaining after confirmation"), confirmation)
+            self._add_row(
+                form, self.tr("Skip remaining after confirmation"), confirmation
+            )
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)

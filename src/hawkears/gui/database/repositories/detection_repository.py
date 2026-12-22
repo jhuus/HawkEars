@@ -18,13 +18,13 @@ from hawkears.gui.database.records import (
     SpeciesReport,
     ValidatedReport,
 )
+from hawkears.gui.database.repositories.project_repository import stored_settings
 from hawkears.gui.database.result_queries import (
     QUEUE_RESULT_JOINS,
     RESULT_JOINS,
     RESULT_SELECT,
     result_from_row,
 )
-
 
 _UNCHANGED = object()
 
@@ -622,6 +622,8 @@ class DetectionRepository:
             query = """
                 SELECT species.common_name AS species_name,
                        species.species_code,
+                       CASE WHEN species.canonical_key LIKE 'birdnet:%'
+                            THEN substr(species.canonical_key, 9) END AS birdnet_id,
                        species.scientific_name,
                        count(detection.id) AS detection_count,
                        sum(current.end_ms - current.start_ms) / 1000.0
@@ -662,6 +664,7 @@ class DetectionRepository:
                 SpeciesReport(
                     species_name=row["species_name"],
                     species_code=row["species_code"],
+                    birdnet_id=row["birdnet_id"],
                     scientific_name=row["scientific_name"],
                     detection_count=row["detection_count"],
                     detection_seconds=row["detection_seconds"],
@@ -714,6 +717,7 @@ class DetectionRepository:
                 """
                 SELECT current_species AS species, current_species_code AS species_code,
                        current_scientific_name AS scientific_name,
+                       current_birdnet_id AS birdnet_id,
                        count(*) AS reviewed,
                        sum(accepted) AS accepted,
                        sum(verdict = 'incorrect' AND corrected = 0) AS incorrect,
@@ -738,7 +742,8 @@ class DetectionRepository:
                 """
                 SELECT recording, current_species AS species,
                        current_species_code AS species_code,
-                       current_scientific_name AS scientific_name, date, location,
+                       current_scientific_name AS scientific_name,
+                       current_birdnet_id AS birdnet_id, date, location,
                        count(*) AS detections, sum(duration_ms) / 1000.0 AS seconds
                 FROM reviewed WHERE accepted = 1
                 GROUP BY recording, current_species_id, date, location
@@ -760,6 +765,7 @@ class DetectionRepository:
                 SELECT date, location, current_species AS species,
                        current_species_code AS species_code,
                        current_scientific_name AS scientific_name,
+                       current_birdnet_id AS birdnet_id,
                        count(DISTINCT recording_id) AS recordings,
                        count(*) AS detections, sum(duration_ms) / 1000.0 AS seconds
                 FROM reviewed WHERE accepted = 1
@@ -783,6 +789,7 @@ class DetectionRepository:
                 SELECT original_species AS species,
                        original_species_code AS species_code,
                        original_scientific_name AS scientific_name,
+                       original_birdnet_id AS birdnet_id,
                        CASE
                          WHEN score IS NULL THEN 'No score'
                          WHEN score >= 1.0 THEN '1.0'
@@ -820,6 +827,7 @@ class DetectionRepository:
                 SELECT current_species AS species,
                        current_species_code AS species_code,
                        current_scientific_name AS scientific_name,
+                       current_birdnet_id AS birdnet_id,
                        date, location, recording,
                        start_ms / 1000.0 AS start_seconds, score
                 FROM (
@@ -849,10 +857,14 @@ class DetectionRepository:
                        current_species.id AS current_species_id,
                        current_species.common_name AS current_species,
                        current_species.species_code AS current_species_code,
+                       CASE WHEN current_species.canonical_key LIKE 'birdnet:%'
+                           THEN substr(current_species.canonical_key, 9) END AS current_birdnet_id,
                        current_species.scientific_name AS current_scientific_name,
                        original_species.id AS original_species_id,
                        original_species.common_name AS original_species,
                        original_species.species_code AS original_species_code,
+                       CASE WHEN original_species.canonical_key LIKE 'birdnet:%'
+                           THEN substr(original_species.canonical_key, 9) END AS original_birdnet_id,
                        original_species.scientific_name AS original_scientific_name,
                        review.verdict,
                        original.species_id != current.species_id AS corrected,
@@ -912,6 +924,8 @@ class DetectionRepository:
         """
         connection = connect(self.database_path, readonly=True)
         try:
+            if stored_settings(connection)["scope"] == "global":
+                columns += ("birdnet_id",)
             rows = tuple(
                 tuple(row[column] for column in columns)
                 for row in connection.execute(query, parameters)
@@ -929,7 +943,7 @@ class DetectionRepository:
         queue_id: Optional[int] = None,
     ) -> ReviewedDetectionExport:
         """Return detailed detections and review data using optional filters."""
-        columns = (
+        columns: tuple[str, ...] = (
             "detection_id",
             "analysis_run_id",
             "analysis_run_name",
@@ -1021,9 +1035,13 @@ class DetectionRepository:
                    review.notes AS review_notes,
                    original_species.common_name AS original_species,
                    original_species.species_code AS original_species_code,
+                       CASE WHEN original_species.canonical_key LIKE 'birdnet:%'
+                           THEN substr(original_species.canonical_key, 9) END AS original_birdnet_id,
                    original_species.scientific_name AS original_scientific_name,
                    current_species.common_name AS current_species,
                    current_species.species_code AS current_species_code,
+                       CASE WHEN current_species.canonical_key LIKE 'birdnet:%'
+                           THEN substr(current_species.canonical_key, 9) END AS current_birdnet_id,
                    current_species.scientific_name AS current_scientific_name,
                    {corrected} AS species_corrected,
                    original.start_ms / 1000.0 AS original_start_seconds,
@@ -1036,6 +1054,7 @@ class DetectionRepository:
                    current.high_frequency_hz AS current_max_frequency_hz,
                    coalesce(additional.names, '') AS additional_species,
                    coalesce(additional.codes, '') AS additional_species_codes,
+                   coalesce(additional.birdnet_ids, '') AS additional_birdnet_ids,
                    coalesce(additional.scientific_names, '')
                        AS additional_scientific_names,
                    coalesce(queues.names, '') AS review_queues
@@ -1057,6 +1076,8 @@ class DetectionRepository:
                 SELECT detection_additional_species.detection_id,
                        group_concat(species.common_name, '; ') AS names,
                        group_concat(species.species_code, '; ') AS codes,
+                       group_concat(CASE WHEN species.canonical_key LIKE 'birdnet:%'
+                           THEN substr(species.canonical_key, 9) END, '; ') AS birdnet_ids,
                        group_concat(species.scientific_name, '; ')
                            AS scientific_names
                 FROM detection_additional_species
@@ -1077,6 +1098,12 @@ class DetectionRepository:
         """
         connection = connect(self.database_path, readonly=True)
         try:
+            if stored_settings(connection)["scope"] == "global":
+                columns += (
+                    "original_birdnet_id",
+                    "current_birdnet_id",
+                    "additional_birdnet_ids",
+                )
             rows = tuple(
                 tuple(row[column] for column in columns)
                 for row in connection.execute(query, parameters)
@@ -1229,7 +1256,7 @@ class DetectionRepository:
                    species.common_name AS species_name,
                    species.scientific_name,
                    species.species_code,
-                   species.ebird_code,
+                   species.ebird_code, species.canonical_key,
                    {score_expression} AS score,
                    selected.start_ms,
                    selected.end_ms,
@@ -1281,7 +1308,7 @@ class DetectionRepository:
                            species.common_name AS species_name,
                            species.scientific_name,
                            species.species_code,
-                           species.ebird_code,
+                           species.ebird_code, species.canonical_key,
                            NULL AS score,
                            selected.start_ms,
                            selected.end_ms,
@@ -1321,6 +1348,11 @@ class DetectionRepository:
                     low_frequency_hz=row["low_frequency_hz"],
                     high_frequency_hz=row["high_frequency_hz"],
                     additional_species=bool(row["additional_species"]),
+                    birdnet_id=(
+                        row["canonical_key"][8:]
+                        if (row["canonical_key"] or "").startswith("birdnet:")
+                        else None
+                    ),
                 )
                 for row in rows
             ]

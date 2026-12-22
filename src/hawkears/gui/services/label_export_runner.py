@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 from PySide6.QtCore import QObject, Signal, Slot
 
+from hawkears.core.analyzer import output_recording_names
 from hawkears.core.config_loader import get_config
 from hawkears.core.raven import write_raven_selection_table
 from hawkears.gui.database import ProjectDatabase
@@ -52,7 +53,12 @@ class LabelExportRunner(QObject):
         try:
             if self.output_format not in {"audacity", "csv", "raven"}:
                 raise ValueError(f"Unknown label export format: {self.output_format}")
-            if self.label_field not in {"code", "common_name", "scientific_name"}:
+            if self.label_field not in {
+                "code",
+                "alt_code",
+                "common_name",
+                "scientific_name",
+            }:
                 raise ValueError(f"Unknown label field: {self.label_field}")
             database = ProjectDatabase(self.database_path)
             detections = database.detections.label_export(
@@ -72,17 +78,25 @@ class LabelExportRunner(QObject):
                     self.run_id
                 )
             }
+            root = database.project.get().resolved_recording_directory(
+                self.database_path
+            )
+            paths = {
+                key: str(recording.resolved_path(self.database_path))
+                for key, recording in recordings.items()
+            }
+            output_names = output_recording_names(
+                list(paths.values()), root or self.database_path.parent
+            )
+            names = {key: output_names[path] for key, path in paths.items()}
             self.output_directory.mkdir(parents=True, exist_ok=True)
             plans: list[tuple[Recording | None, list[LabelExportDetection], Path]]
             if self.output_format == "csv":
                 plans = [(None, list(detections), self.output_directory / "scores.csv")]
             else:
-                duplicate_stems = self._duplicate_stems(recordings)
                 plans = []
                 for recording_id, recording in recordings.items():
-                    stem = Path(recording.display_name).stem
-                    if stem.casefold() in duplicate_stems:
-                        stem = f"{stem}-{recording_id}"
+                    stem = names[recording_id]
                     if self.output_format == "audacity":
                         output_path = self.output_directory / f"{stem}_scores.txt"
                     else:
@@ -101,25 +115,17 @@ class LabelExportRunner(QObject):
                     "an empty folder."
                 )
             for planned_recording, rows, output_path in plans:
+                output_path.parent.mkdir(parents=True, exist_ok=True)
                 if self.output_format == "audacity":
                     self._write_audacity(rows, output_path)
                 elif self.output_format == "csv":
-                    self._write_csv(rows, output_path)
+                    self._write_csv(rows, output_path, names)
                 else:
                     assert planned_recording is not None
                     self._write_raven(rows, planned_recording, output_path)
             self.completed.emit(len(detections), len(plans), self.output_format)
         except Exception as error:
             self.failed.emit(str(error))
-
-    @staticmethod
-    def _duplicate_stems(
-        recordings: dict[int, Recording],
-    ) -> set[str]:
-        counts: dict[str, int] = defaultdict(int)
-        for recording in recordings.values():
-            counts[Path(recording.display_name).stem.casefold()] += 1
-        return {stem for stem, count in counts.items() if count > 1}
 
     def _write_audacity(
         self, rows: list[LabelExportDetection], output_path: Path
@@ -133,11 +139,13 @@ class LabelExportRunner(QObject):
                     f"{row.start_ms / 1000:.3f}\t{row.end_ms / 1000:.3f}\t{label}\n"
                 )
 
-    def _write_csv(self, rows: list[LabelExportDetection], output_path: Path) -> None:
+    def _write_csv(
+        self, rows: list[LabelExportDetection], output_path: Path, names: dict[int, str]
+    ) -> None:
         ordered_rows = sorted(
             rows,
             key=lambda row: (
-                Path(row.recording_name).stem.casefold(),
+                names[row.recording_id].casefold(),
                 self._label(row).casefold(),
                 row.start_ms,
             ),
@@ -148,7 +156,7 @@ class LabelExportRunner(QObject):
             for row in ordered_rows:
                 writer.writerow(
                     (
-                        Path(row.recording_name).stem,
+                        names[row.recording_id],
                         self._label(row),
                         f"{row.start_ms / 1000:.3f}",
                         f"{row.end_ms / 1000:.3f}",
@@ -195,8 +203,8 @@ class LabelExportRunner(QObject):
             self._label(row): (
                 row.species_name,
                 row.scientific_name,
-                row.species_code,
-                row.ebird_code,
+                row.birdnet_id or row.species_code,
+                row.ebird_code or (row.species_code if row.birdnet_id else None),
             )
             for row in rows
         }
@@ -213,6 +221,10 @@ class LabelExportRunner(QObject):
         """Return the selected label, falling back for incomplete custom species."""
         if self.label_field == "code":
             return row.species_code or row.species_name
+        if self.label_field == "alt_code":
+            return (
+                row.birdnet_id or row.ebird_code or row.species_code or row.species_name
+            )
         if self.label_field == "scientific_name":
             return row.scientific_name or row.species_name
         return row.species_name

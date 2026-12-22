@@ -7,13 +7,17 @@ from threading import Event
 
 from hawkears.gui.database.connection import connect
 from hawkears.gui.database.records import DetectionResult, ReviewVerdict
-from hawkears.gui.recording_time import detection_time_of_day
+from hawkears.gui.recording_time import detection_time_of_day, recording_start_seconds
 
 RESULT_SELECT = """
 SELECT detection.id AS detection_id,
        analysis_run.id AS analysis_run_id,
        analysis_run.name AS analysis_run_name,
        species.common_name AS species_name,
+       species.id AS species_id,
+       species.scientific_name, species.species_code, species.ebird_code,
+       CASE WHEN species.canonical_key LIKE 'birdnet:%'
+            THEN substr(species.canonical_key, 9) END AS birdnet_id,
        detection.score,
        recording.display_name AS recording_name,
        detection_revision.start_ms,
@@ -92,6 +96,10 @@ def result_from_row(row: sqlite3.Row) -> DetectionResult:
         analysis_run_id=row["analysis_run_id"],
         analysis_run_name=row["analysis_run_name"],
         species_name=row["species_name"],
+        species_code=row["species_code"],
+        scientific_name=row["scientific_name"],
+        birdnet_id=row["birdnet_id"],
+        ebird_code=row["ebird_code"],
         score=row["score"],
         recording_name=row["recording_name"],
         start_ms=row["start_ms"],
@@ -191,9 +199,11 @@ class ResultQuery:
         if self.search:
             clauses.append(
                 "(instr(fold(species_name), ?) OR instr(fold(recording_name), ?) "
+                "OR instr(fold(coalesce(scientific_name, '')), ?) "
+                "OR lower(species_code) = ? OR lower(ebird_code) = ? OR lower(birdnet_id) = ? "
                 f"OR instr(fold({_DATE}), ?) OR instr(fold({_LOCATION}), ?))"
             )
-            params.extend([self.search.lower()] * 4)
+            params.extend([self.search.lower()] * 8)
         if self.species is not None:
             clauses.append("species_name = ?")
             params.append(self.species)
@@ -245,11 +255,37 @@ def _species(db: sqlite3.Connection, source: str, params: tuple) -> tuple[str, .
     )
 
 
-def detected_species(path: Path, run_id: int, cancel: Event) -> tuple[str, ...]:
+def queue_metadata(path: Path, run_id: int, cancel: Event) -> dict[int, set[str]]:
+    """Collect available grouping metadata per species off the GUI thread."""
     query = ResultQuery(run_id=run_id)
     db = _open_query(path, query, cancel)
     try:
-        return _species(db, *query.source())
+        source, params = query.source()
+        available: dict[int, set[str]] = {}
+        for row in db.execute(
+            f"""SELECT DISTINCT species_id, recording_name, recorded_at, location_name,
+                       region_code, latitude, longitude
+                FROM ({source}) WHERE score IS NOT NULL""",
+            params,
+        ):
+            fields = available.setdefault(row["species_id"], set())
+            clock = (
+                recording_start_seconds(row["recorded_at"], row["recording_name"])
+                is not None
+            )
+            if clock:
+                fields.add("clock")
+            if (
+                row["location_name"]
+                or row["region_code"]
+                or (row["latitude"] is not None and row["longitude"] is not None)
+            ):
+                fields.add("location")
+                if row["recorded_at"]:
+                    fields.add("location_date")
+                if clock:
+                    fields.add("location_clock")
+        return available
     finally:
         db.close()
 
@@ -330,7 +366,11 @@ class ResultsPager:
             db.commit()
             return ResultPage(
                 [result_from_row(row) for row in rows],
-                {row["detection_id"] for row in rows if row["queue_state"] == "skipped"},
+                {
+                    row["detection_id"]
+                    for row in rows
+                    if row["queue_state"] == "skipped"
+                },
                 self._species,
                 self._total,
                 offset,

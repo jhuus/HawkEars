@@ -20,6 +20,7 @@ from PySide6.QtCore import (
     QIODevice,
     QObject,
     QSettings,
+    QStringListModel,
     QThread,
     QTimer,
     QUrl,
@@ -110,9 +111,10 @@ from hawkears.gui.database.result_queries import (
     ResultPage,
     ResultQuery,
     ReviewPosition,
-    detected_species,
+    queue_metadata,
     result_location,
 )
+from hawkears.gui.services.species_selection import SpeciesLookup
 from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
 from hawkears.gui.recording_time import detection_time_of_day
 from hawkears.gui.ui.analysis_run_display import (
@@ -1517,7 +1519,7 @@ class ResultsPage(QWidget):
         filters = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText(
-            self.tr("Search species, recording, date or location…")
+            self.tr("Search names, codes, BirdNET IDs, recordings, dates or locations…")
         )
         self.search.textChanged.connect(self.filters_changed)
         self.species = QComboBox()
@@ -1869,7 +1871,17 @@ class ResultsPage(QWidget):
             skipped = detection.detection_id in skipped_ids
             for column, value in enumerate(self._detection_values(detection, skipped)):
                 item = QTableWidgetItem(value)
-                item.setToolTip(value)
+                if column == 0:
+                    labels = (
+                        value,
+                        detection.scientific_name,
+                        detection.species_code,
+                        detection.ebird_code,
+                        detection.birdnet_id,
+                    )
+                    item.setToolTip("\n".join(dict.fromkeys(filter(None, labels))))
+                else:
+                    item.setToolTip(value)
                 item.setData(Qt.ItemDataRole.UserRole, detection.detection_id)
                 self.table.setItem(row, column, item)
             if detection.detection_id == selected_id:
@@ -2429,6 +2441,14 @@ class ReviewPage(QWidget):
         self.apply_bounds_button.setEnabled(False)
         self.apply_bounds_button.clicked.connect(self._apply_bounds)
         bounds.addWidget(self.apply_bounds_button)
+        self.manual_button = QPushButton(self.tr("Add detection…"))
+        self.manual_button.setToolTip(
+            self.tr(
+                "Save the selected bounds as a separate detection in All detections."
+            )
+        )
+        self.manual_button.setEnabled(False)
+        bounds.addWidget(self.manual_button)
         media.addLayout(bounds)
         playback = QHBoxLayout()
         self.play_context_button = QPushButton(self.tr("▶  Play context"))
@@ -2511,6 +2531,12 @@ class ReviewPage(QWidget):
         review.addSpacing(8)
         form = QFormLayout()
         self.correction = QComboBox()
+        self._correction_model = QStringListModel(self.correction)
+        self.correction.setModel(self._correction_model)
+        self.correction.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.correction.setMinimumContentsLength(12)
         self.correction.setEditable(True)
         self.correction.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.set_class_catalog(class_catalog)
@@ -2522,7 +2548,7 @@ class ReviewPage(QWidget):
                 "original detected species cannot be selected for an incorrect verdict."
             )
         )
-        self.correction.lineEdit().setPlaceholderText(self.tr("Optional"))
+        self.correction.lineEdit().setPlaceholderText(self.tr("Name or code (optional)"))
         self.correction.activated.connect(self._correction_selected)
         completer = self.correction.completer()
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -2622,9 +2648,9 @@ class ReviewPage(QWidget):
         self._configure_review_keyboard_navigation()
 
     def set_class_catalog(self, catalog: list[SpeciesDefinition]) -> None:
+        self.species_by_label = SpeciesLookup(catalog)
         self._correction_species_names = sorted(item.common_name for item in catalog)
-        self.correction.clear()
-        self.correction.addItems(self._correction_species_names)
+        self._correction_model.setStringList(self._correction_species_names)
         self.correction.setCurrentIndex(-1)
 
     def _configure_review_keyboard_navigation(self) -> None:
@@ -2663,6 +2689,7 @@ class ReviewPage(QWidget):
             self.low_pass,
             self.clear_bounds_button,
             self.apply_bounds_button,
+            self.manual_button,
         )
         for current, following in zip(tab_order, tab_order[1:]):
             QWidget.setTabOrder(current, following)
@@ -2782,9 +2809,12 @@ class ReviewPage(QWidget):
         self._displayed_species_name = detection.species_name
         self._original_species_name = original_species_name or detection.species_name
         for species_name in (detection.species_name, self._original_species_name):
-            if species_name not in self._correction_species_names:
+            if (
+                species_name not in self.species_by_label
+                and species_name not in self._correction_species_names
+            ):
                 self._correction_species_names.append(species_name)
-        self._correction_species_names.sort()
+                self._correction_species_names.sort()
         self.verdict_group.setExclusive(False)
         for button in self.verdict_group.buttons():
             button.setEnabled(True)
@@ -2829,6 +2859,7 @@ class ReviewPage(QWidget):
     ) -> None:
         available = selection is not None and self._detection_id is not None
         self.apply_bounds_button.setEnabled(available)
+        self.manual_button.setEnabled(available and bool(self._correction_species_names))
         self.clear_bounds_button.setEnabled(available)
         if selection is None:
             self.bounds_status.setText(
@@ -3147,8 +3178,7 @@ class ReviewPage(QWidget):
             if not incorrect or name != self._original_species_name
         ]
         self.correction.blockSignals(True)
-        self.correction.clear()
-        self.correction.addItems(options)
+        self._correction_model.setStringList(options)
         self.correction.setCurrentIndex(
             self.correction.findText(selected_species) if selected_species else -1
         )
@@ -3435,6 +3465,7 @@ class ReportsPage(QWidget):
         headers = {
             "species": self.tr("Species"),
             "species_code": self.tr("Species code"),
+            "birdnet_id": self.tr("BirdNET ID"),
             "scientific_name": self.tr("Scientific name"),
             "reviewed": self.tr("Reviewed"),
             "accepted": self.tr("Accepted"),
@@ -3586,6 +3617,7 @@ class ReportsPage(QWidget):
         try:
             with Path(path).open("w", newline="", encoding="utf-8") as output:
                 writer = csv.writer(output)
+                include_ids = any(item.birdnet_id for item in self._summary.species)
                 writer.writerow(
                     (
                         "species",
@@ -3599,6 +3631,7 @@ class ReportsPage(QWidget):
                         "uncertain",
                         "needs_review",
                         "corrections",
+                        *(("birdnet_id",) if include_ids else ()),
                     )
                 )
                 for item in self._summary.species:
@@ -3615,6 +3648,7 @@ class ReportsPage(QWidget):
                             item.uncertain_count,
                             item.needs_review_count,
                             item.correction_count,
+                            *((item.birdnet_id or "",) if include_ids else ()),
                         )
                     )
         except OSError as error:
@@ -3779,6 +3813,7 @@ class MainWindow(QMainWindow):
         self.reports_page.label_export_requested.connect(self._export_audio_labels)
         self.review_page.save_requested.connect(self._save_review)
         self.review_page.bounds_requested.connect(self._apply_detection_bounds)
+        self.review_page.manual_button.clicked.connect(self._add_manual_detection)
         self.review_page.previous_requested.connect(self._open_previous_review)
         self.review_page.next_requested.connect(self._next_without_saving)
         self.project_page.analysis_scope_changed.connect(self._change_scope)
@@ -4083,7 +4118,8 @@ class MainWindow(QMainWindow):
                     "<h2>Find and organize detections</h2>"
                     "<p><b>Analysis run</b> selects the inference results to display. "
                     "<b>Review queue</b> selects a saved subset created for a particular "
-                    "review purpose. Search, species, and review-state filters narrow the "
+                    "review purpose. Search by name, species code, eBird code or BirdNET ID. "
+                    "Search, species, and review-state filters narrow the "
                     "full result set. Use <b>Previous page</b> and <b>Next page</b> "
                     "to browse the matches.</p>"
                     "<p>Click a table heading to sort all matching detections in a run. "
@@ -4094,6 +4130,8 @@ class MainWindow(QMainWindow):
                     "analysis run. It is useful when reviewing every detection would be "
                     "impractical. Sampling order preserves the order produced by the queue's "
                     "strategy; the other review orders prioritize score or recording time.</p>"
+                    "<p>Location and time strategies appear only when the selected species "
+                    "have the required recording metadata.</p>"
                     "<p><b>Delete queue</b> removes the saved queue and its membership. "
                     "It does not delete detections or completed reviews.</p>"
                     "<p>For supported presence queues, <b>Skip remaining after confirmation</b> "
@@ -4124,6 +4162,8 @@ class MainWindow(QMainWindow):
                     "uncertain. For an incorrect identification, you may select a corrected "
                     "species different from the original detected species, or leave Correct "
                     "species blank when the correct identification is unknown.</p>"
+                    "<p>Enter a unique name or code for corrections. Choose <b>Add detection</b> "
+                    "to save the selected area as a separate annotation under <b>All detections</b>.</p>"
                     "<p><b>Save and next</b> stores the review and advances according to the "
                     "Results ordering selected at the start of the session. "
                     "<b>Save and stop</b> stores it and "
@@ -4164,7 +4204,9 @@ class MainWindow(QMainWindow):
                     "<p><b>Export detections</b> creates a detailed filtered CSV containing "
                     "all detections or selected review states. "
                     "<b>Export audio labels</b> creates Audacity label files or Raven selection "
-                    "tables per recording. The CSV buttons export the table or validated "
+                    "tables per recording, or one combined CSV. Global codes use eBird codes "
+                    "when available and BirdNET IDs otherwise. You can also export BirdNET IDs "
+                    "for every global label. The CSV buttons export the table or validated "
                     "summary currently shown.</p>"
                 ),
             ),
@@ -5185,9 +5227,9 @@ class MainWindow(QMainWindow):
         path = self._database.path
         self.results_page.create_queue_button.setEnabled(False)
         self._queue_species_task = self._results_loader.submit(
-            lambda _, cancel: detected_species(path, run_id, cancel),
-            lambda names: self._show_create_review_queue(
-                run_id, names, multiple=multiple
+            lambda _, cancel: queue_metadata(path, run_id, cancel),
+            lambda metadata: self._show_create_review_queue(
+                run_id, metadata, multiple=multiple
             ),
             self._create_review_queue_failed,
         )
@@ -5198,23 +5240,20 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, self.tr("Could not load detected species"), message)
 
     def _show_create_review_queue(
-        self, run_id: int, names: tuple[str, ...], *, multiple: bool
+        self, run_id: int, metadata: dict[int, set[str]], *, multiple: bool
     ) -> None:
         self._queue_species_task = None
         self.results_page.create_queue_button.setEnabled(True)
         if self._database is None or self.results_page.current_run_id() != run_id:
             return
-        detected_names = set(names)
         species = [
-            item
-            for item in self._database.species.list()
-            if item.common_name in detected_names
+            item for item in self._database.species.list() if item.id in metadata
         ]
         if not species:
             QMessageBox.information(
                 self,
                 self.tr("No detections"),
-                self.tr("This analysis run has no species detections to queue."),
+                self.tr("This analysis run has no scored detections to queue."),
             )
             return
         if multiple:
@@ -5230,6 +5269,7 @@ class MainWindow(QMainWindow):
             self.results_page.run.currentText(),
             species,
             minimum_score=minimum_score,
+            metadata=metadata,
             multiple=multiple,
             parent=self,
         )
@@ -5545,6 +5585,7 @@ class MainWindow(QMainWindow):
 
         dialog = LabelExportDialog(
             self.reports_page.current_run_label(),
+            analysis_scope=self._database.project.get().scope,
             parent=self,
             preview_counter=preview,
         )
@@ -5724,6 +5765,75 @@ class MainWindow(QMainWindow):
             lambda seq, cancel: seq.position(previous_id, cancel), record_history=False
         )
 
+    def _add_manual_detection(self) -> None:
+        selection = self.review_page.spectrogram.selection_bounds()
+        if self._database is None or self._review_position is None or selection is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.tr("Add manual detection"))
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(self.tr("Choose a species or enter its name or code.")))
+        species = QComboBox()
+        species.setModel(
+            QStringListModel(self.review_page._correction_species_names, species)
+        )
+        species.setEditable(True)
+        species.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        species.completer().setFilterMode(Qt.MatchFlag.MatchContains)
+        species.completer().setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        species.setCurrentIndex(-1)
+        layout.addWidget(species)
+        layout.addWidget(
+            QLabel(self.tr("This adds a separate annotation to All detections."))
+        )
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        while dialog.exec():
+            definition = self.review_page.species_by_label.resolve(
+                species.currentText()
+            )
+            if definition is None:
+                QMessageBox.warning(
+                    dialog,
+                    self.tr("Select a species"),
+                    self.tr(
+                        "Choose a unique species name or code from the project catalog."
+                    ),
+                )
+                continue
+            start, end, low, high = selection
+            try:
+                recording_id = self._database.detections.get(
+                    self._review_position.detection_id
+                ).recording_id
+                target = self._database.species.ensure_catalog_species(definition)
+                self._database.detections.create_manual(
+                    recording_id,
+                    target.id,
+                    round(start * 1000),
+                    round(end * 1000),
+                    frequency_bounds=(low, high),
+                )
+            except (LookupError, ValueError, sqlite3.DatabaseError) as error:
+                QMessageBox.critical(
+                    self, self.tr("Could not add detection"), str(error)
+                )
+                break
+            self._results_dirty = True
+            self.review_page.spectrogram.clear_selection()
+            self.review_page.bounds_status.setText(
+                self.tr("Added %1 to All detections.").replace(
+                    "%1", definition.common_name
+                )
+            )
+            break
+        dialog.deleteLater()
+
     def _apply_detection_bounds(
         self,
         detection_id: int,
@@ -5774,14 +5884,7 @@ class MainWindow(QMainWindow):
             corrected_species_name
         )
         definition = (
-            next(
-                (
-                    item
-                    for item in self._class_catalog
-                    if item.common_name == corrected_species_name
-                ),
-                None,
-            )
+            self.review_page.species_by_label.resolve(corrected_species_name)
             if correction_requested
             else None
         )
@@ -5789,7 +5892,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 self.tr("Select a species"),
-                self.tr("Select a supported species from the Correct species list."),
+                self.tr(
+                    "Choose a unique species name or code from the project catalog."
+                ),
             )
             return
         detection = self._database.detections.get(detection_id)

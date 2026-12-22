@@ -1,6 +1,5 @@
-"""Identifiers, taxonomy filters and list imports for the target picker."""
+"""Identifiers, taxonomy filters and list imports for project catalogs."""
 
-from collections import defaultdict
 from collections.abc import Iterable, Sequence
 import csv
 from functools import lru_cache
@@ -82,32 +81,54 @@ def read_species_list(path: Path) -> list[str]:
         return values
 
 
+class SpeciesLookup:
+    """Resolve unique catalog identifiers without guessing between names."""
+
+    def __init__(self, definitions: Sequence[SpeciesDefinition]):
+        self._labels: dict[str, SpeciesDefinition | None] = {}
+        self._exact: dict[str, SpeciesDefinition | None] = {}
+        for item in definitions:
+            labels = [*identifiers(item), item.class_name]
+            if item.canonical_key.startswith("birdnet:"):
+                labels.append(item.common_name.split(" [BN-")[0])
+            for label in labels:
+                if not label:
+                    continue
+                label = label.strip()
+                for index, key in (
+                    (self._labels, label.casefold()),
+                    (self._exact, label),
+                ):
+                    if index.setdefault(key, item) is not item:
+                        index[key] = None
+
+    def resolve(self, label: str) -> SpeciesDefinition | None:
+        label = label.strip()
+        # Some scientific names in CLI output differ only in capitalization.
+        return self._labels.get(label.casefold()) or self._exact.get(label)
+
+    def __contains__(self, label: str) -> bool:
+        return label.strip().casefold() in self._labels
+
+
 def match_species(
     definitions: Sequence[SpeciesDefinition], values: Iterable[str]
 ) -> tuple[set[str], list[str], list[str]]:
     """Match exact identifiers and never guess between duplicate names."""
-    lookup: dict[str, set[str]] = defaultdict(set)
-    for item in definitions:
-        for label in identifiers(item):
-            if label:
-                lookup[label.casefold()].add(item.canonical_key)
-        if item.canonical_key.startswith("birdnet:"):
-            lookup[item.common_name.split(" [BN-")[0].casefold()].add(
-                item.canonical_key
-            )
+    lookup = SpeciesLookup(definitions)
     matched: set[str] = set()
     unknown: list[str] = []
     ambiguous: list[str] = []
-    entries: dict[str, str] = {}
+    unresolved: dict[str, str] = {}
     for value in values:
-        if value.strip():
-            entries.setdefault(value.strip().casefold(), value.strip())
-    for key, text in entries.items():
-        choices = lookup.get(key)
-        if not choices:
-            unknown.append(text)
-        elif len(choices) > 1:
-            ambiguous.append(text)
+        text = value.strip()
+        if not text:
+            continue
+        item = lookup.resolve(text)
+        if item is not None:
+            matched.add(item.canonical_key)
         else:
-            matched.update(choices)
+            unresolved.setdefault(text.casefold(), text)
+    for text in unresolved.values():
+        (ambiguous if text in lookup else unknown).append(text)
     return matched, unknown, ambiguous
