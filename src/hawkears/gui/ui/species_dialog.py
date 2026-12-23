@@ -39,6 +39,7 @@ from hawkears.gui.services.species_selection import (
     match_species,
     read_species_list,
     species_class,
+    supports_songs_only,
 )
 
 
@@ -66,17 +67,18 @@ class SpeciesModel(QAbstractTableModel):
         }
         self.classes = [species_class(item) for item in self.items]
         self.unsupported: set[str] | None = None
+        global_catalog = bool(self.keys and self.keys[0].startswith("birdnet:"))
         self.headers = (
             self.tr("Common name"),
             self.tr("Scientific name"),
             self.tr("Code"),
-            (
-                self.tr("BirdNET ID")
-                if self.keys and self.keys[0].startswith("birdnet:")
-                else self.tr("eBird code")
-            ),
+            (self.tr("BirdNET ID") if global_catalog else self.tr("eBird code")),
             self.tr("Coverage"),
         )
+        self.song_support = []
+        if not global_catalog:
+            self.headers += (self.tr("Songs only"),)
+            self.song_support = [supports_songs_only(key) for key in self.keys]
         self.yes, self.no = self.tr("Supported"), self.tr("Unsupported")
 
     def rowCount(self, parent=QModelIndex()):
@@ -111,6 +113,8 @@ class SpeciesModel(QAbstractTableModel):
                 if key in self.selected
                 else Qt.CheckState.Unchecked
             )
+        if column == 5 and role == Qt.ItemDataRole.TextAlignmentRole:
+            return Qt.AlignmentFlag.AlignCenter
         if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         if column == 0:
@@ -125,6 +129,15 @@ class SpeciesModel(QAbstractTableModel):
                 if key.startswith("birdnet:")
                 else item.ebird_code or ""
             )
+        if column == 5:
+            supported = self.song_support[index.row()]
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return (
+                    self.tr("Songs only keeps song detections for this species.")
+                    if supported
+                    else self.tr("Songs only leaves this species unchanged.")
+                )
+            return self.tr("Yes") if supported else "—"
         if self.unsupported is None:
             return "—"
         return self.no if key in self.unsupported else self.yes
@@ -313,6 +326,8 @@ class SpeciesDialog(QDialog):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
         for col, width in ((2, 120), (3, 120), (4, 122)):
             self.table.setColumnWidth(col, width)
+        if self.model.columnCount() > 5:
+            header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.table, 1)
 
         actions = QHBoxLayout()

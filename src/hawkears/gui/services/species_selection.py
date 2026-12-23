@@ -24,6 +24,17 @@ def _global_classes() -> dict[str, str]:
         }
 
 
+def supports_songs_only(canonical_key: str | None) -> bool:
+    """Match the embedded Canadian model code even after a taxonomy rename."""
+    from hawkears.core.songs_only import song_thresholds
+
+    return bool(
+        canonical_key
+        and canonical_key.startswith("hawkears:")
+        and canonical_key.removeprefix("hawkears:") in song_thresholds()
+    )
+
+
 def species_class(item: SpeciesDefinition) -> str | None:
     if item.canonical_key.startswith("birdnet:"):
         return _global_classes().get(item.canonical_key)

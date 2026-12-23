@@ -166,6 +166,7 @@ class ProjectRepository:
                 )
                 settings["scope"] = scope
                 settings.pop("location", None)
+                settings.pop("songs_only", None)
                 connection.execute(
                     """UPDATE project SET analysis_settings_json = ?,
                        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = 1""",

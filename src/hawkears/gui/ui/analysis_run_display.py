@@ -43,12 +43,17 @@ def run_configuration(run: AnalysisRunSummary) -> str:
     if run.imported:
         models = QCoreApplication.translate("AnalysisRunDisplay", "Imported results")
     else:
-        mode = str(analysis_settings(run.settings_json).get("model_mode", "hawkears"))
+        settings = analysis_settings(run.settings_json)
+        mode = str(settings.get("model_mode", "hawkears"))
         names = {"hawkears": "HawkEars", "birdcode": "BirdCODE", "birdnet": "BirdNET"}
         try:
             models = " + ".join(names[family] for family in parse_model_mode(mode))
         except ValueError:
             models = mode
+        if run.scope == "canada" and settings.get("songs_only"):
+            models += " · " + QCoreApplication.translate(
+                "AnalysisRunDisplay", "Songs only"
+            )
     return f"{scope} · {models}"
 
 
@@ -157,7 +162,7 @@ def run_details(run: AnalysisRunSummary) -> str:
     for key, value in settings.items():
         if key == "max_models" and not uses_hawkears:
             continue
-        if key in {"scope", "model_mode"}:
+        if key in {"scope", "model_mode", "songs_only"}:
             continue
         if isinstance(value, dict):
             value = json.dumps(value, indent=2, ensure_ascii=False)

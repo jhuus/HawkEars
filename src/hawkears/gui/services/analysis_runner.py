@@ -108,6 +108,7 @@ class AnalysisRunner(QObject):
             scope = validate_scope(self.settings["scope"])
             if scope == "global":
                 self.settings.pop("location", None)
+                self.settings.pop("songs_only", None)
             location = self.settings.get("location", {})
             location = location if isinstance(location, dict) else {}
             recording_metadata = (
@@ -227,6 +228,7 @@ class AnalysisRunner(QObject):
                 recurse=self.recurse,
                 quiet=True,
                 cache=bool(self.settings.get("cache", True)),
+                songs_only=bool(self.settings.get("songs_only", False)),
                 return_results=False,
                 timing_callback=capture_timing,
                 progress_callback=self._report_progress,

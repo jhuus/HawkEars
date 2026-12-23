@@ -72,6 +72,7 @@ def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
     runner.run()
 
     assert analyze_arguments["cache"] is True
+    assert analyze_arguments["songs_only"] is False
     assert progress[-1] == (100.0, "marsh.wav", True)
     assert saving_results == []
     assert completed == [(1, 1)]
@@ -435,7 +436,12 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
         tmp_path,
         False,
         [species],
-        {"min_score": 0.7, "num_threads": 3, "model_mode": "birdcode+birdnet"},
+        {
+            "min_score": 0.7,
+            "num_threads": 3,
+            "model_mode": "birdcode+birdnet",
+            "songs_only": True,
+        },
     )
     failures = []
     runner.failed.connect(lambda message, details: failures.append(message))
@@ -481,6 +487,10 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
     resumed.completed.connect(lambda run_id, count: completed.append((run_id, count)))
     resumed.run()
 
+    from hawkears.gui.ui.analysis_run_display import run_details
+
+    assert "Songs only" in run_details(database.analysis.list_runs()[0])
+    assert resume_arguments["songs_only"] is True
     assert resume_arguments["min_score"] == 0.7
     assert resume_arguments["model_mode"] == "birdcode+birdnet"
     assert resume_arguments["num_threads"] == 1

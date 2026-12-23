@@ -64,6 +64,14 @@ def test_scope_switch_confirmation_and_locked_scope_tooltip(
     monkeypatch.setattr(window, "_remember_project", lambda path: None)
     try:
         window._activate_project("Original", database=db)
+        analysis = window.analysis_page
+        songs = analysis.songs_only_checkbox
+        assert songs.isEnabled() and not songs.isChecked()
+        assert "target species" in songs.toolTip()
+        songs.setChecked(True)
+        window._load_recording_scope()
+        assert analysis.current_settings()["songs_only"] is True
+        assert analysis.cache_settings()["songs_only"] is True
         page = window.project_page
         assert page.analysis_scope.currentData() == "canada"
         monkeypatch.setattr(
@@ -78,6 +86,9 @@ def test_scope_switch_confirmation_and_locked_scope_tooltip(
         page.analysis_scope.setCurrentIndex(1)
         assert db.project.get().scope == "global"
         assert page.analysis_scope.currentData() == "global"
+        assert not songs.isEnabled() and not songs.isChecked()
+        assert "Canada" in songs.toolTip()
+        assert not analysis.current_settings()["songs_only"]
         assert not db.species.list_project_species()
         assert not window.nav_buttons[1].isEnabled()
         assert window.analysis_page.location_button.isHidden()
@@ -160,6 +171,21 @@ def test_group_filter_and_hidden_selections(app, canada, world, scope, counts):
         world if scope == "global" else canada, set(), settings={"scope": scope}
     )
     try:
+        model = dialog.model
+        if scope == "canada":
+            assert model.columnCount() == 6
+            assert model.headers[-1] == "Songs only"
+            supported = {
+                key
+                for i, key in enumerate(model.keys)
+                if model.data(model.index(i, 5)) == "Yes"
+            }
+            assert len(supported) == 162
+            assert "hawkears:RECR" in supported
+            assert "hawkears:RUGR" not in supported
+        else:
+            assert model.columnCount() == 5
+            assert "Songs only" not in model.headers
         group = dialog.group_filter
         assert [group.itemText(i) for i in range(group.count())] == [
             "All",

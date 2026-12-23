@@ -114,7 +114,7 @@ from hawkears.gui.database.result_queries import (
     queue_metadata,
     result_location,
 )
-from hawkears.gui.services.species_selection import SpeciesLookup
+from hawkears.gui.services.species_selection import SpeciesLookup, supports_songs_only
 from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
 from hawkears.gui.recording_time import detection_time_of_day
 from hawkears.gui.ui.analysis_run_display import (
@@ -690,6 +690,9 @@ class AnalysisPage(QWidget):
         for button in self.model_install_buttons.values():
             form.addRow(button)
         form.addRow(self.tr("Minimum score"), self.threshold)
+        self.songs_only_checkbox = QCheckBox(self.tr("Songs only"))
+        self.songs_only_checkbox.toggled.connect(self._emit_settings)
+        form.addRow("", self.songs_only_checkbox)
         form.addRow(self.tr("HawkEars models"), self.models)
         form.addRow(self.tr("Worker threads"), self.threads)
         form.addRow(self.tr("Label format"), self.output)
@@ -713,6 +716,7 @@ class AnalysisPage(QWidget):
         settings.addStretch()
         columns.addWidget(settings_card, 2)
         self.settings_controls = (
+            self.songs_only_checkbox,
             self.threshold,
             self.model_mode,
             self.models,
@@ -892,6 +896,17 @@ class AnalysisPage(QWidget):
         minimum = settings.get("min_label_length", defaults.get("min_label_length"))
         self.min_label_length.setValue(float(minimum) if minimum is not None else 0)
         regional = self._analysis_scope == "canada"
+        self.songs_only_checkbox.setChecked(
+            regional and bool(settings.get("songs_only", False))
+        )
+        self.songs_only_checkbox.setToolTip(
+            self.tr(
+                "Keep only songs for birds marked Yes in the Songs only column of the target species list. "
+                "Other species are unaffected."
+            )
+            if regional
+            else self.tr("Songs only is available in Canada / Northern USA projects.")
+        )
         self.global_notice.setVisible(not regional)
         self.location_heading.setVisible(regional)
         self.location_button.setVisible(regional)
@@ -908,6 +923,7 @@ class AnalysisPage(QWidget):
         self._editable = editable
         for control in self.settings_controls:
             control.setEnabled(editable)
+        self.songs_only_checkbox.setEnabled(editable and regional)
         self._update_label_controls()
 
         missing: list[str] = []
@@ -952,6 +968,7 @@ class AnalysisPage(QWidget):
             "scope": self._analysis_scope,
             "min_score": self.threshold.value(),
             "cache": self.cache_checkbox.isChecked(),
+            "songs_only": self.songs_only_checkbox.isChecked(),
             "max_models": self.models.value(),
             "model_mode": self.model_mode.currentData(),
             "num_threads": self.threads.value(),
@@ -960,6 +977,14 @@ class AnalysisPage(QWidget):
             "min_label_length": (minimum if not fixed_length and minimum > 0 else None),
             "location": dict(self._location_settings),
         }
+
+    def cache_settings(self) -> dict[str, object]:
+        settings = self.current_settings()
+        if settings["songs_only"]:
+            settings["songs_only"] = any(
+                supports_songs_only(item.canonical_key) for item in self._target_species
+            )
+        return settings
 
     def configure_resume(self, run: ResumableAnalysisRun | None) -> None:
         """Offer to continue the selected run from recording checkpoints."""
@@ -4557,7 +4582,7 @@ class MainWindow(QMainWindow):
         self.cache_panel.configure(
             recording_directory,
             project.recurse,
-            self.analysis_page.current_settings(),
+            self.analysis_page.cache_settings(),
             grouse=any(
                 species.canonical_key in {"hawkears:RUGR", "hawkears:SPGR"}
                 for species in target_species
@@ -4630,7 +4655,7 @@ class MainWindow(QMainWindow):
             self.cache_panel.configure(
                 project.resolved_recording_directory(self._database.path),
                 project.recurse,
-                settings,
+                self.analysis_page.cache_settings(),
             )
         except (TypeError, ValueError, sqlite3.DatabaseError) as error:
             QMessageBox.critical(

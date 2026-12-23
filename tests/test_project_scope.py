@@ -86,7 +86,9 @@ def test_global_selection_and_run_survive_project_edits(tmp_path, worldwide):
 def test_switching_an_unused_project_clears_incompatible_selection(tmp_path, worldwide):
     db = ProjectDatabase.create(tmp_path / "empty.hawkears", "Survey")
     db.project.set_recording_scope(tmp_path, recurse=True)
-    db.project.set_analysis_settings({"min_score": 0.8, "location": {"mode": "region"}})
+    db.project.set_analysis_settings(
+        {"min_score": 0.8, "location": {"mode": "region"}, "songs_only": True}
+    )
     local = SpeciesDefinition(
         "hawkears:COYE",
         "Common Yellowthroat",
