@@ -41,13 +41,23 @@ def song_candidates(
     class_mgr: ClassManager, frame_map: np.ndarray, min_score: float
 ) -> dict[str, int]:
     """Identify eligible columns in an already occurrence-filtered species map."""
+    if not len(frame_map):
+        return {}
     thresholds = song_thresholds()
-    return {
-        info.model_code: info.index
-        for info in class_mgr.included_classes()
-        if info.model_code in thresholds
-        and np.any(frame_map[:, info.index] >= min_score)
-    }
+    selected = [
+        info for info in class_mgr.included_classes() if info.model_code in thresholds
+    ]
+    # Scanning each strided column separately is costly on warm cache hits.
+    # Keep a narrow selection cheap on long recordings. fmax ignores missing
+    # scores, just like the per-frame threshold comparison.
+    if len(selected) <= 4:
+        return {
+            info.model_code: info.index
+            for info in selected
+            if np.any(frame_map[:, info.index] >= min_score)
+        }
+    detected = np.fmax.reduce(frame_map, axis=0) >= min_score
+    return {info.model_code: info.index for info in selected if detected[info.index]}
 
 
 class SongDetector:

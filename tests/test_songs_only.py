@@ -128,3 +128,27 @@ def test_worker_filters_rarities_and_regular_output_once_per_recording(
         "rare.wav",
         "both.wav",
     ]
+
+
+@pytest.mark.parametrize("cutoff", [0.0, 0.7, 1.0])
+def test_candidate_scan_matches_individual_columns(cutoff):
+    codes = [*songs.song_thresholds(), "RUGR"]
+    manager = Mock()
+    manager.included_classes.return_value = [
+        SimpleNamespace(model_code=code, index=i)
+        for i, code in reversed(list(enumerate(codes)))
+        if i != 7
+    ]
+    frames = np.random.default_rng(42).random((7, len(codes)), dtype=np.float32)
+    frames[:, :6] = -1
+    frames[0, 1] = cutoff
+    frames[1, 1] = np.nan
+    frames[:, 2] = np.nan
+    frames[:, 3] = 0
+    frames[:, 7] = frames[:, -1] = 1
+    expected = {
+        code: i
+        for i, code in enumerate(codes)
+        if i != 7 and code != "RUGR" and np.any(frames[:, i] >= cutoff)
+    }
+    assert songs.song_candidates(manager, frames, cutoff) == expected
