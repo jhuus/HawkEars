@@ -1,0 +1,104 @@
+"""Canadian song evidence and anchored filtering on the 4 Hz species grid."""
+
+from copy import deepcopy
+from functools import lru_cache
+import json
+from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
+
+import numpy as np
+
+from hawkears.core.class_manager import ClassManager
+from hawkears.core.config import HawkEarsBaseConfig
+from hawkears.core.package_regions import default_package_region, package_resources
+from hawkears.core.worker_models import Predictor
+
+
+@lru_cache(maxsize=1)
+def song_thresholds() -> Mapping[str, float]:
+    """The packaged species order also defines the song score array's columns."""
+    resource = package_resources(default_package_region()).joinpath(
+        "data", "songs-only.json"
+    )
+    settings = json.loads(resource.read_text(encoding="utf-8"))
+    codes = settings["species"]
+    overrides = settings["overrides"]
+    if len(set(codes)) != len(codes) or overrides.keys() - set(codes):
+        raise ValueError("Invalid species in songs-only configuration")
+    thresholds = {
+        code: overrides.get(code, settings["default_threshold"]) for code in codes
+    }
+    if not all(0 <= value <= 1 for value in thresholds.values()):
+        raise ValueError("Invalid songs-only threshold")
+    return MappingProxyType(thresholds)
+
+
+def song_candidates(
+    class_mgr: ClassManager, frame_map: np.ndarray, min_score: float
+) -> dict[str, int]:
+    """Identify eligible columns in an already occurrence-filtered species map."""
+    thresholds = song_thresholds()
+    return {
+        info.model_code: info.index
+        for info in class_mgr.included_classes()
+        if info.model_code in thresholds
+        and np.any(frame_map[:, info.index] >= min_score)
+    }
+
+
+class SongDetector:
+    """One worker's predictor. Return all supported species for future selections."""
+
+    def __init__(self, data_root: Path, cfg: HawkEarsBaseConfig, device: str):
+        folder = data_root / "data" / "ckpt-songs-only"
+        if not (folder / "songs-only.ckpt").is_file():
+            raise FileNotFoundError(f"Missing songs-only checkpoint in {folder}")
+        config = deepcopy(cfg)
+        config.infer.staggered_hop_seconds = 2.5
+        self.predictor = Predictor(str(folder), device=device, cfg=config)
+        if self.predictor.cfg.train.sed_fps != 4:
+            raise ValueError("Songs-only inference requires four frames per second")
+        columns = {code: i for i, code in enumerate(self.predictor.class_codes)}
+        try:
+            self._columns = np.array(
+                [
+                    [columns[f"{code}-song"], columns[f"{code}-call"]]
+                    for code in song_thresholds()
+                ]
+            )
+        except KeyError as exc:
+            raise ValueError(f"Missing songs-only model output {exc}") from exc
+
+    def predict(self, recording_path: str, *, decoded_audio=None) -> np.ndarray:
+        """Return (frames, species, song/call) scores from recording time zero."""
+        scores = self.predictor.get_overlapping_scores(
+            recording_path, [0.0], decoded_audio=decoded_audio
+        )
+        if scores is None:
+            raise ValueError(f"Could not score songs in {recording_path}")
+        return scores[:, self._columns]
+
+
+def filter_songs(
+    frame_map: np.ndarray,
+    candidates: Mapping[str, int],
+    scores: np.ndarray,
+    min_score: float,
+) -> None:
+    """Suppress rejected detections in place on an output map, never on raw scores."""
+    thresholds = song_thresholds()
+    if scores.shape != (len(frame_map), len(thresholds), 2):
+        raise ValueError("Songs-only scores do not match the species frame grid")
+    for column, (code, threshold) in enumerate(thresholds.items()):
+        if code not in candidates:
+            continue
+        species = frame_map[:, candidates[code]]
+        active = species >= min_score
+        song, call = scores[:, column].T
+        anchors = active & (song >= threshold) & (song > call)
+        # Expand from the original anchors only, without wrapping at either end.
+        keep = anchors.copy()
+        keep[1:] |= anchors[:-1]
+        keep[:-1] |= anchors[1:]
+        species[active & ~keep] = -1.0 if min_score <= 0 else 0.0
