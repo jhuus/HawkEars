@@ -1293,9 +1293,10 @@ class Analyzer:
             and not self.quiet
             and not logging.getLogger().isEnabledFor(logging.DEBUG)
         ):
+            from hawkears.core.analysis_progress import AnalysisDisplay
+
             from rich.progress import (
                 BarColumn,
-                Progress,
                 TextColumn,
                 TimeElapsedColumn,
                 TimeRemainingColumn,
@@ -1303,7 +1304,7 @@ class Analyzer:
 
             file_sizes = {path: os.path.getsize(path) for path in recording_paths}
             total_size = sum(file_sizes.values())
-            progress = Progress(
+            progress = AnalysisDisplay(
                 TextColumn("[progress.description]{task.description}"),
                 BarColumn(),
                 TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
@@ -1333,7 +1334,7 @@ class Analyzer:
             cancellation_callback if pause_callback is None else stop_before_recording
         )
         futures = []
-        with progress if progress is not None else nullcontext():
+        with progress.displaying() if progress is not None else nullcontext():
             if num_threads == 1:
                 self._process_recordings(
                     recording_paths,
