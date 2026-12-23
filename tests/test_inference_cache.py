@@ -198,3 +198,47 @@ def test_song_filter_runs_after_selection_and_raw_export(recordings, monkeypatch
     assert model.return_value.predict.call_count == 2
     with np.load(root.parent / "a_frames.npz") as raw:
         np.testing.assert_allclose(raw["scores"][:, 0], 0.9)
+
+
+def test_incremental_song_cache_and_model_replacement(recordings, monkeypatch):
+    from unittest.mock import Mock
+    from hawkears.core import songs_only
+
+    root, events, run = recordings
+    directory = root.parent / "data/ckpt-songs-only"
+    directory.mkdir(parents=True)
+    checkpoint = directory / "songs-only.ckpt"
+    checkpoint.write_bytes(b"first")
+    model = Mock()
+    model.return_value.predict.return_value = np.zeros(
+        (10, len(songs_only.song_thresholds()), 2), dtype=np.float32
+    )
+    monkeypatch.setattr(songs_only, "SongDetector", model)
+    worker, baseline = run()
+    folder = worker.frame_cache.directory
+    original = {p: p.read_bytes() for p in folder.glob("*.npz")}
+    run(songs_only=True, include=["Grouse"])
+    run(songs_only=True, threshold=0.95)
+    model.assert_not_called()
+    assert not list(folder.glob("*.songs.npz"))
+    _, filtered = run(songs_only=True)
+    assert not events and filtered != baseline
+    assert model.return_value.predict.call_count == 2
+    assert len(list(folder.glob("*.songs.npz"))) == 2
+    model.reset_mock()
+    assert run(songs_only=True, threads=2)[1] == filtered
+    assert not events
+    assert run()[1] == baseline
+    assert not events
+    model.assert_not_called()
+    next(folder.glob("*.songs.npz")).write_bytes(b"corrupt")
+    assert run(songs_only=True)[1] == filtered
+    assert not events and model.return_value.predict.call_count == 1
+    checkpoint.write_bytes(b"second")
+    assert run(songs_only=True)[1] == filtered
+    assert not events and model.return_value.predict.call_count == 3
+    assert all(p.read_bytes() == contents for p, contents in original.items())
+    (root / "a.wav").write_bytes(b"new recording")
+    run(songs_only=True)
+    assert events == ["load", "a.wav"]
+    assert model.return_value.predict.call_count == 4

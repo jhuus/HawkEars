@@ -74,6 +74,7 @@ class CachePanel(QFrame):
             settings.get("model_mode"),
             settings.get("max_models"),
             settings.get("cache"),
+            settings.get("songs_only"),
             location.get("path"),
             self._grouse,
         )

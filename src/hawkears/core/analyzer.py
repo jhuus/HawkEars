@@ -86,6 +86,7 @@ class Analyzer:
     Basic inference logic using Predictor class, with multi-threading and multi-recording support.
     """
 
+    song_cache = None
     songs_only_root: Path | None = None
     frame_cache = None
     do_frames = False
@@ -306,7 +307,9 @@ class Analyzer:
         if self.songs_only_root is not None and not frames_only:
             from hawkears.core.songs_only import SongFilter
 
-            song_filter = SongFilter(self.songs_only_root, self.cfg, self.class_mgr)
+            song_filter = SongFilter(
+                self.songs_only_root, self.cfg, self.class_mgr, self.song_cache
+            )
         cache = self.frame_cache
         predictor = labeler = projection = weights = first_frame = None
         external = {}
@@ -716,7 +719,11 @@ class Analyzer:
             rarities_frame_map = self._update_frame_map(frame_map, recording_path)
             if song_filter is not None:
                 song_filter.apply(
-                    recording_path, frame_map, rarities_frame_map, **decode_options
+                    recording_path,
+                    frame_map,
+                    rarities_frame_map,
+                    recording=recording,
+                    **decode_options,
                 )
 
             if self.do_audacity:
@@ -1201,9 +1208,16 @@ class Analyzer:
             input_root = input_root.parent
         self.cache_hits = self.cache_misses = 0
         self.frame_cache = None
+        self.song_cache = None
         if cache and not top:
             try:
                 self.frame_cache = create_cache(self, input_root, start_seconds)
+                if songs_only_root is not None:
+                    from hawkears.core.inference_cache import create_song_cache
+
+                    self.song_cache = create_song_cache(
+                        self.frame_cache, songs_only_root
+                    )
             except (OSError, ValueError, TypeError) as exc:
                 logger.warning("Frame cache unavailable: %s", exc)
         self.check_occurrence = False

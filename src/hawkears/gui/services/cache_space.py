@@ -14,7 +14,7 @@ from hawkears.core.analyzer import Analyzer, find_recording_paths
 from hawkears.core.config_loader import get_config
 from hawkears.core.filelist import resolve_filelist_metadata
 from hawkears.core.frame_cache import CACHE_DIRECTORY, _digest
-from hawkears.core.inference_cache import create_cache
+from hawkears.core.inference_cache import create_cache, create_song_cache
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ def _bundles(root):
 def _entries(directory):
     for path in directory.iterdir():
         if (
-            re.fullmatch(r"[0-9a-f]{64}\.npz", path.name)
+            re.fullmatch(r"[0-9a-f]{64}(?:\.songs)?\.npz", path.name)
             and not path.is_symlink()
             and path.is_file()
         ):
@@ -82,6 +82,7 @@ class CacheEstimate:
         self.recurse = recurse
         self.settings = settings
         self.cache = None
+        self.song_cache = None
         self.durations = {}
         self.cancelled = Event()
 
@@ -129,6 +130,11 @@ class CacheEstimate:
         masked = cfg.scope == "global" or cfg.model_mode != "hawkears"
         main_bytes = len(cfg.class_codes) * (5 if masked else 4) + 1
         low_bytes = 4 * len(cfg.low_band_codes) if self.grouse else 0
+        # Eligibility depends on post-heuristic scores. Budget for every
+        # recording still missing evidence without running inference here.
+        songs = cfg.scope == "canada" and self.settings.get("songs_only", False)
+        if songs and self.song_cache is None:
+            self.song_cache = create_song_cache(self.cache, self.data_root)
         total = self.cache.metadata_bytes_needed
         for path in paths:
             if self.cancelled.is_set():
@@ -137,9 +143,14 @@ class CacheEstimate:
             if recording is None:
                 return None
             arrays = self.cache.cached_arrays(recording)
-            if arrays and (not low_bytes or "low_band" in arrays):
+            per_frame = 0 if arrays else main_bytes
+            if "low_band" not in arrays:
+                per_frame += low_bytes
+            if songs and not self.song_cache.contains(recording):
+                per_frame += 2 * 4 * len(self.song_cache.codes)
+                total += 1024
+            if not per_frame:
                 continue
-            per_frame = low_bytes if arrays else main_bytes + low_bytes
             if recording not in self.durations:
                 self.durations[recording] = soundfile.info(path).duration
             total += math.ceil(

@@ -182,3 +182,24 @@ def test_estimate_skips_scores_and_missing_mask_is_a_miss(cache, data, monkeypat
     np.savez(path, **incomplete)
     assert not cache.contains(recording)
     assert cache.load(recording) is None
+
+
+def test_song_scores_require_same_axis_grid_and_recording(cache, data):
+    from hawkears.core.frame_cache import SongCache
+
+    recording = cache.snapshot("audio.wav")
+    assert cache.save(recording, data)
+    songs = SongCache(cache, ("A", "B"), lambda: "checkpoint")
+    scores = np.arange(8, dtype=np.float32).reshape(2, 2, 2) / 8
+    assert songs.save(recording, scores, 2)
+    np.testing.assert_array_equal(songs.load(recording, 2), scores, strict=True)
+    assert songs.load(recording, 3) is None
+    reordered = SongCache(cache, ("B", "A"), lambda: "checkpoint")
+    assert not reordered.contains(recording)
+    assert not songs.save(recording, scores[:, :1], 2)
+    assert not songs.save(recording, np.full_like(scores, np.nan), 2)
+    np.testing.assert_array_equal(songs.load(recording, 2), scores)
+    (cache.root / "audio.wav").write_bytes(b"changed")
+    assert not songs.save(recording, scores, 2)
+    assert songs.load(recording, 2) is None
+    assert songs.load(cache.snapshot("audio.wav"), 2) is None

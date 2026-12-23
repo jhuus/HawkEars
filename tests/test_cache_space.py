@@ -109,3 +109,27 @@ def test_file_list_ignores_unselected_and_reports_unknown_duration(
     assert estimate.measure().needed > 0
     settings["location"] = {}
     assert estimate.measure().needed is None
+
+
+def test_song_space_is_incremental_and_clearable(tmp_path, monkeypatch):
+    cfg = CacheConfig(
+        "canada", "he", 1, {}, ("AMRO",), 4, {}, {}, {}, {"backend": "cuda"}
+    )
+    cache = FrameCache(tmp_path, cfg)
+    monkeypatch.setattr(cache_space, "_cache_for_project", lambda *args: cache)
+    wav = tmp_path / "sample.wav"
+    soundfile.write(wav, np.zeros(8000), 8000)
+    recording = cache.snapshot(wav)
+    assert cache.save(recording, FrameData(np.ones((4, 1)), 1))
+    settings = dict(scope="canada", model_mode="he", max_models=1)
+    estimate = cache_space.CacheEstimate(tmp_path, tmp_path, False, settings)
+    initial = estimate.measure()
+    assert initial.needed == 0
+    settings["songs_only"] = True
+    assert estimate.measure().needed >= 4 * 162 * 2 * 4
+    scores = np.ones((4, 162, 2), dtype=np.float32)
+    assert estimate.song_cache.save(recording, scores, 4)
+    after = estimate.measure()
+    assert after.needed == 0 and after.used > initial.used
+    cache_space.clear_cache(tmp_path)
+    assert not cache.directory.exists()

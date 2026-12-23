@@ -13,6 +13,7 @@ from britekit.core.exceptions import InferenceError
 
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
+from hawkears.core.frame_cache import Recording, SongCache
 from hawkears.core.package_regions import default_package_region, package_resources
 from hawkears.core.worker_models import Predictor
 
@@ -110,11 +111,16 @@ class SongFilter:
     """Per-worker song filtering with one lazy detector shared across recordings."""
 
     def __init__(
-        self, data_root: Path, cfg: HawkEarsBaseConfig, class_mgr: ClassManager
+        self,
+        data_root: Path,
+        cfg: HawkEarsBaseConfig,
+        class_mgr: ClassManager,
+        cache: SongCache | None = None,
     ):
         self.data_root = data_root
         self.cfg = cfg
         self.class_mgr = class_mgr
+        self.cache = cache
         self.detector: SongDetector | None = None
 
     def apply(
@@ -123,6 +129,7 @@ class SongFilter:
         frame_map: np.ndarray,
         rarities: np.ndarray | None,
         *,
+        recording: Recording | None = None,
         decoded_audio=None,
     ) -> None:
         # Occurrence filtering can move all qualifying species to the rarity map.
@@ -134,17 +141,22 @@ class SongFilter:
             candidates = song_candidates(self.class_mgr, scores, cutoff)
             if not candidates:
                 continue
-            if self.detector is None:
-                try:
-                    self.detector = SongDetector(
-                        self.data_root, self.cfg, util.get_device()
-                    )
-                except FileNotFoundError as exc:
-                    raise InferenceError(
-                        f"{exc}. Install the songs-only model under data/ckpt-songs-only."
-                    ) from exc
+            if evidence is None and self.cache is not None:
+                evidence = self.cache.load(recording, len(frame_map))
             if evidence is None:
-                evidence = self.detector.predict(
-                    recording_path, decoded_audio=decoded_audio
-                )
+                evidence = self._predict(recording_path, decoded_audio)
+                if self.cache is not None:
+                    self.cache.save(recording, evidence, len(frame_map))
             filter_songs(scores, candidates, evidence, cutoff)
+
+    def _predict(self, recording_path, decoded_audio):
+        if self.detector is None:
+            try:
+                self.detector = SongDetector(
+                    self.data_root, self.cfg, util.get_device()
+                )
+            except FileNotFoundError as exc:
+                raise InferenceError(
+                    f"{exc}. Install the songs-only model under data/ckpt-songs-only."
+                ) from exc
+        return self.detector.predict(recording_path, decoded_audio=decoded_audio)

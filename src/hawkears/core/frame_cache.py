@@ -8,6 +8,7 @@ import logging
 import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 from zipfile import BadZipFile
 import zlib
 
@@ -105,7 +106,9 @@ class FrameCache:
 
     @property
     def metadata_bytes_needed(self) -> int:
-        return 0 if (self.directory / "metadata.json").is_file() else len(self._metadata)
+        return (
+            0 if (self.directory / "metadata.json").is_file() else len(self._metadata)
+        )
 
     def snapshot(self, path: Path) -> Recording | None:
         """Capture before inference. Relative input paths are relative to the root."""
@@ -229,4 +232,97 @@ class FrameCache:
             return True
         except (OSError, ValueError) as exc:
             logging.warning("Could not cache %s: %s", recording.relative_path, exc)
+            return False
+
+
+class SongCache:
+    """Optional song/call pairs beside each immutable main score archive."""
+
+    def __init__(self, cache: FrameCache, codes: tuple[str, ...], model_identity):
+        self.cache = cache
+        self.codes = codes
+        self._model_identity = model_identity
+        self._lock = Lock()
+        self._fingerprint = None
+
+    def _identity(self, recording):
+        # Resolve the model once per run, only after a recording qualifies.
+        with self._lock:
+            if self._fingerprint is None:
+                self._fingerprint = _digest(
+                    {
+                        "version": 1,
+                        "parent": self.cache.fingerprint,
+                        "species": self.codes,
+                        "models": self._model_identity(),
+                    }
+                )
+        return _digest([self._fingerprint, asdict(recording)])
+
+    def _path(self, recording):
+        return self.cache._path(recording).with_suffix(".songs.npz")
+
+    def _current(self, recording):
+        return (
+            recording is not None
+            and self.cache._safe_directory()
+            and self.cache.snapshot(Path(recording.relative_path)) == recording
+        )
+
+    def _valid(self, scores, frames):
+        return (
+            scores.shape == (frames, len(self.codes), 2)
+            and scores.dtype.kind == "f"
+            and np.isfinite(scores).all()
+        )
+
+    def _read(self, recording, frames):
+        if not self._current(recording):
+            return None
+        try:
+            identity = self._identity(recording)
+            with np.load(self._path(recording), allow_pickle=False) as archive:
+                if archive["identity"].item() != identity:
+                    return None
+                if frames is None:
+                    return "scores" in archive.files
+                scores = archive["scores"]
+                return scores if self._valid(scores, frames) else None
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            EOFError,
+            BadZipFile,
+            zlib.error,
+            OverflowError,
+        ):
+            return None
+
+    def contains(self, recording):
+        """Fast estimate without decompressing the score matrix."""
+        return bool(self._read(recording, None))
+
+    def load(self, recording, frames: int) -> np.ndarray | None:
+        return self._read(recording, frames)
+
+    def save(self, recording, scores, frames: int) -> bool:
+        if not self._current(recording) or not self._valid(scores, frames):
+            return False
+        try:
+            if not self.cache._path(recording).is_file():
+                return False
+            with _atomic_file(self._path(recording)) as stream:
+                np.savez_compressed(
+                    stream, identity=self._identity(recording), scores=scores
+                )
+                if not self._current(recording):
+                    raise OSError("Recording changed during song inference")
+            return True
+        except (OSError, ValueError) as exc:
+            logging.warning(
+                "Could not cache song scores for %s: %s", recording.relative_path, exc
+            )
             return False

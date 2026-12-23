@@ -114,3 +114,14 @@ def create_cache(analyzer, root, start_seconds):
             low_band_codes=low_codes,
         ),
     )
+
+
+def create_song_cache(cache: FrameCache, data_root: Path):
+    from hawkears.core.frame_cache import SongCache
+    from hawkears.core.songs_only import song_thresholds
+
+    def identity():
+        folder = data_root / "data" / "ckpt-songs-only"
+        return _models(folder, None, cache.config.inference["backend"])
+
+    return SongCache(cache, tuple(song_thresholds()), identity)
