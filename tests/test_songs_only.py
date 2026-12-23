@@ -95,3 +95,36 @@ def test_predictor_maps_embedded_codes_and_ignores_unknown(monkeypatch, tmp_path
     model.get_overlapping_scores.assert_called_once_with(
         "song.wav", [0.0], decoded_audio=None
     )
+
+
+def test_worker_filters_rarities_and_regular_output_once_per_recording(
+    tmp_path, monkeypatch
+):
+    model = Mock()
+    model.return_value.predict.return_value = evidence("ACFL", [(0, 1), (0, 1)])
+    monkeypatch.setattr(songs, "SongDetector", model)
+    monkeypatch.setattr(songs.util, "get_device", lambda: "cpu")
+    manager = Mock()
+    manager.included_classes.return_value = [
+        SimpleNamespace(model_code=c, index=i)
+        for i, c in enumerate(["ACFL", "RECR", "RUGR"])
+    ]
+    cfg = HawkEarsBaseConfig()
+    cfg.infer.min_score = 0.7
+    worker = songs.SongFilter(tmp_path, cfg, manager)
+    quiet = np.array([[0.5, 0.6, 0.9, 1.0]] * 2)
+    worker.apply("skip.wav", quiet, None)
+    model.assert_not_called()
+    rare = np.array([[0.0, 0.8, 0.0, 0.0]] * 2)
+    worker.apply("rare.wav", quiet, rare)
+    np.testing.assert_array_equal(rare, 0)
+    main = np.array([[0.8, 0.0, 0.9, 1.0]] * 2)
+    rare[:, 1] = 0.9
+    worker.apply("both.wav", main, rare)
+    np.testing.assert_array_equal(rare, 0)
+    np.testing.assert_array_equal(main, [[0.0, 0.0, 0.9, 1.0]] * 2)
+    model.assert_called_once_with(tmp_path, cfg, "cpu")
+    assert [call.args[0] for call in model.return_value.predict.call_args_list] == [
+        "rare.wav",
+        "both.wav",
+    ]

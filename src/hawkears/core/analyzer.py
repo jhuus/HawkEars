@@ -86,6 +86,7 @@ class Analyzer:
     Basic inference logic using Predictor class, with multi-threading and multi-recording support.
     """
 
+    songs_only_root: Path | None = None
     frame_cache = None
     do_frames = False
     global_catalog = None
@@ -301,6 +302,11 @@ class Analyzer:
             or self.return_results
             or self.recording_callback is not None
         )
+        song_filter = None
+        if self.songs_only_root is not None and not frames_only:
+            from hawkears.core.songs_only import SongFilter
+
+            song_filter = SongFilter(self.songs_only_root, self.cfg, self.class_mgr)
         cache = self.frame_cache
         predictor = labeler = projection = weights = first_frame = None
         external = {}
@@ -455,6 +461,7 @@ class Analyzer:
                         self.cache_misses += 1
                     else:
                         self.cache_hits += 1
+            decode_options = {}
             cache_miss = data is None
             if data is not None:
                 frame_map, coverage, available = (
@@ -467,7 +474,6 @@ class Analyzer:
                 if not initialized:
                     initialize_predictors()
                 coverage = available = None
-                decode_options = {}
                 if len(self.model_families) > 1:
                     from britekit.core.audio import decode_audio
 
@@ -708,6 +714,10 @@ class Analyzer:
 
             # update scores before output
             rarities_frame_map = self._update_frame_map(frame_map, recording_path)
+            if song_filter is not None:
+                song_filter.apply(
+                    recording_path, frame_map, rarities_frame_map, **decode_options
+                )
 
             if self.do_audacity:
                 file_path = str(Path(output_path) / f"{recording_stem}_scores.txt")
@@ -1139,6 +1149,7 @@ class Analyzer:
         skip_unreadable: bool = False,
         pause_callback: Optional[Callable[[], bool]] = None,
         cache: bool = False,
+        songs_only_root: Path | None = None,
     ) -> AnalysisResult | None:
         """
         Run inference.
@@ -1163,6 +1174,7 @@ class Analyzer:
         - occurrence_metadata: Immutable location and date values keyed by recording
           path. When supplied, these values take precedence over a configured file list.
         - skip_unreadable: Log and skip recordings that fail to decode.
+        - songs_only_root: Application data root for optional Canadian song filtering.
         - cache: Reuse unfiltered frame scores in the recording directory, except for top previews.
 
         If recording stems collide, output files follow the input directory layout
@@ -1171,6 +1183,9 @@ class Analyzer:
         retains the historical flat stem-based names.
         """
 
+        if songs_only_root is not None and (self.global_catalog is not None or top):
+            raise ValueError("Songs-only filtering requires Canadian label output.")
+        self.songs_only_root = songs_only_root
         self.quiet = quiet
         self.return_results = return_results
         self.recording_callback = recording_callback

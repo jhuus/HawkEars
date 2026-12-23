@@ -106,6 +106,7 @@ def analyze(
     timing_callback: Optional[Callable[[AnalysisTiming], None]] = None,
     pause_callback: Optional[Callable[[], bool]] = None,
     cache: bool = False,
+    songs_only: bool = False,
 ) -> AnalysisResult | None:
     """
     Run inference on audio recordings to detect and classify sounds.
@@ -164,6 +165,7 @@ def analyze(
       recording path. These take precedence over filelist when provided.
     - include_names: Optional authoritative collection of model class names to include,
       avoiding an include-list file and the configured default exclusion list.
+    - songs_only: Filter supported Canadian species to song detections.
     - cache: Reuse pre-heuristic frame scores across runs on the same recordings.
     - raise_errors: Re-raise inference and validation errors for application callers.
     - data_root: Explicit HawkEars data directory. If omitted, legacy
@@ -183,6 +185,10 @@ def analyze(
         # data root, configuration and models are resolved from the shell's cwd.
         effective_data_root = Path.cwd() if data_root is None else data_root
         cfg = deepcopy(get_config(cfg_path, data_root=effective_data_root))
+        if songs_only and scope != "canada":
+            raise ValueError("--songs-only requires Canada scope.")
+        if songs_only and top:
+            raise ValueError("--songs-only cannot filter raw --top previews.")
         if model_mode is not None:
             cfg.hawkears.model_mode = model_mode
         families = parse_model_mode(cfg.hawkears.model_mode)
@@ -398,6 +404,7 @@ def analyze(
             skip_unreadable=skip_unreadable,
             pause_callback=pause_callback,
             cache=cache,
+            songs_only_root=Path(effective_data_root) if songs_only else None,
         )
 
         if cache and not quiet and analyzer.frame_cache is not None:
@@ -615,6 +622,11 @@ def analyze(
     help="Enable or disable the low-band classifier.",
 )
 @click.option(
+    "--songs-only",
+    is_flag=True,
+    help="Keep only songs for supported Canadian birds. Other species and raw frames are unchanged.",
+)
+@click.option(
     "--cache",
     is_flag=True,
     help="Reuse and save frame scores in HawkEars-cache beside the recordings. Ignored with --top.",
@@ -648,6 +660,7 @@ def _analyze_cmd(
     debug: bool,
     low_band: Optional[bool],
     cache: bool,
+    songs_only: bool,
     quiet: bool,
 ):
     if input_arg is not None and input_path is not None:
@@ -715,6 +728,7 @@ def _analyze_cmd(
             min_label_length=min_label_length,
             model_mode=model_mode,
             scope=scope,
+            songs_only=songs_only,
             cache=cache,
             raise_errors=True,
             cancellation_callback=cancel_requested.is_set,

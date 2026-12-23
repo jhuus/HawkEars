@@ -46,6 +46,8 @@ def recordings(tmp_path, monkeypatch):
         cache=True,
         count=1,
         cancel_after=None,
+        songs_only=False,
+        rtypes=None,
     ):
         cfg = HawkEarsBaseConfig()
         cfg.misc.ckpt_folder = str(tmp_path)
@@ -63,7 +65,8 @@ def recordings(tmp_path, monkeypatch):
         result = worker.run(
             str(root),
             str(tmp_path),
-            [],
+            rtypes or [],
+            songs_only_root=tmp_path if songs_only else None,
             quiet=True,
             return_results=True,
             cache=cache,
@@ -170,3 +173,28 @@ def test_cache_write_error_preserves_detections(recordings, monkeypatch):
     assert worker.cache_misses == 2
     assert result == baseline
     assert not list(worker.frame_cache.directory.glob("*.npz"))
+
+
+def test_song_filter_runs_after_selection_and_raw_export(recordings, monkeypatch):
+    from unittest.mock import Mock
+    from hawkears.core import songs_only
+
+    root, _, run = recordings
+    model = Mock()
+    model.return_value.predict.return_value = np.zeros(
+        (10, len(songs_only.song_thresholds()), 2)
+    )
+    monkeypatch.setattr(songs_only, "SongDetector", model)
+    _, baseline = run(cache=False)
+    _, unsupported = run(cache=False, songs_only=True, include=["Grouse"])
+    run(cache=False, songs_only=True, threshold=0.95)
+    model.assert_not_called()
+    _, filtered = run(cache=False, songs_only=True, rtypes=["frames"])
+    assert filtered == unsupported
+    assert filtered.detections == tuple(
+        d for d in baseline.detections if d.species == "Grouse"
+    )
+    model.assert_called_once()
+    assert model.return_value.predict.call_count == 2
+    with np.load(root.parent / "a_frames.npz") as raw:
+        np.testing.assert_allclose(raw["scores"][:, 0], 0.9)

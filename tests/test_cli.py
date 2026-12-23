@@ -191,3 +191,27 @@ def test_cache_requires_explicit_cli_flag(tmp_path, monkeypatch):
         result = CliRunner().invoke(cli, ["analyze", str(tmp_path), *options])
         assert result.exit_code == 0
     assert flags == [False, True]
+
+
+def test_songs_only_cli_is_opt_in(tmp_path, monkeypatch):
+    settings = []
+    monkeypatch.setattr(
+        "hawkears.commands._analyze.analyze",
+        lambda *args, **kwargs: settings.append(kwargs["songs_only"]),
+    )
+    for flags in ([], ["--songs-only"]):
+        result = CliRunner().invoke(cli, ["analyze", str(tmp_path), *flags])
+        assert result.exit_code == 0, result.output
+    assert settings == [False, True]
+
+
+def test_songs_only_rejects_global_scope_and_raw_preview(tmp_path):
+    for flags, error in [
+        (["--scope", "global"], "Canada scope"),
+        (["--top"], "--top"),
+    ]:
+        result = CliRunner().invoke(
+            cli, ["analyze", str(tmp_path), "--songs-only", *flags]
+        )
+        assert result.exit_code != 0
+        assert error in result.output

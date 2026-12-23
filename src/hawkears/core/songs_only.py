@@ -8,6 +8,8 @@ from types import MappingProxyType
 from typing import Mapping
 
 import numpy as np
+from britekit import util
+from britekit.core.exceptions import InferenceError
 
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
@@ -102,3 +104,47 @@ def filter_songs(
         keep[1:] |= anchors[:-1]
         keep[:-1] |= anchors[1:]
         species[active & ~keep] = -1.0 if min_score <= 0 else 0.0
+
+
+class SongFilter:
+    """Per-worker song filtering with one lazy detector shared across recordings."""
+
+    def __init__(
+        self, data_root: Path, cfg: HawkEarsBaseConfig, class_mgr: ClassManager
+    ):
+        self.data_root = data_root
+        self.cfg = cfg
+        self.class_mgr = class_mgr
+        self.detector: SongDetector | None = None
+
+    def apply(
+        self,
+        recording_path: str,
+        frame_map: np.ndarray,
+        rarities: np.ndarray | None,
+        *,
+        decoded_audio=None,
+    ) -> None:
+        # Occurrence filtering can move all qualifying species to the rarity map.
+        cutoff = self.cfg.infer.min_score
+        evidence = None
+        for scores in (frame_map, rarities):
+            if scores is None:
+                continue
+            candidates = song_candidates(self.class_mgr, scores, cutoff)
+            if not candidates:
+                continue
+            if self.detector is None:
+                try:
+                    self.detector = SongDetector(
+                        self.data_root, self.cfg, util.get_device()
+                    )
+                except FileNotFoundError as exc:
+                    raise InferenceError(
+                        f"{exc}. Install the songs-only model under data/ckpt-songs-only."
+                    ) from exc
+            if evidence is None:
+                evidence = self.detector.predict(
+                    recording_path, decoded_audio=decoded_audio
+                )
+            filter_songs(scores, candidates, evidence, cutoff)
