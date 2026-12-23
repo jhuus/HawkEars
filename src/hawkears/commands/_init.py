@@ -50,7 +50,7 @@ def init(
     type=click.Choice(["hawkears", "birdcode", "birdnet", "both"]),
     default="hawkears",
     show_default=True,
-    help="Model families to install. Both selects HawkEars and BirdCODE.",
+    help="HawkEars includes main, low-band and songs-only models. Both also installs BirdCODE.",
 )
 @click.option(
     "--birdcode-archive",

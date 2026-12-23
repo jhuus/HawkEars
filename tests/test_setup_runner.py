@@ -50,12 +50,13 @@ def test_setup_runner_reports_cancellation(tmp_path: Path, monkeypatch):
 
 
 def test_setup_dialog_accepts_an_existing_complete_directory(
-    tmp_path: Path, application
+    tmp_path: Path, application, install_song_files
 ):
     (tmp_path / "yaml").mkdir()
     (tmp_path / "yaml" / "default.yaml").touch()
     data = tmp_path / "data"
     data.mkdir()
+    install_song_files(tmp_path)
     (data / "classes.csv").touch()
     (data / "locations.db").touch()
     for name in ("ckpt", "ckpt-low-band"):

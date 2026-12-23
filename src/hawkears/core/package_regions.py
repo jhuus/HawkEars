@@ -18,7 +18,7 @@ class ModelBundle:
     name: str
     default_directory: Path
     config_section: str
-    config_key: str
+    config_key: str | None
     version: str
     url: str
     sha256: str
@@ -34,6 +34,16 @@ class PackageRegion:
     bundles: tuple[ModelBundle, ...]
     birdcode_bundle: ModelBundle | None = None
     birdnet_bundle: ModelBundle | None = None
+
+
+SONGS_ONLY_DIRECTORY = Path("data/ckpt-songs-only")
+SONGS_ONLY_FILES = (
+    "songs-only.ckpt",
+    "songs-only.onnx",
+    "songs-only.mlpackage/Manifest.json",
+    "songs-only.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+    "songs-only.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+)
 
 
 BIRDCODE_BUNDLE_FILES = (
@@ -83,6 +93,16 @@ PACKAGE_REGIONS: Mapping[str, PackageRegion] = MappingProxyType(
                     version="2.4.0",
                     url="https://github.com/jhuus/HawkEars/releases/download/2.4.0-low-band/low-band-models-2.4.0.zip",
                     sha256="98b01f96b62d20055b01608c75c2bd731d92d8ebe929ebd74b569339fc16e21c",
+                ),
+                ModelBundle(
+                    name="songs_only",
+                    default_directory=SONGS_ONLY_DIRECTORY,
+                    config_section="hawkears",
+                    config_key=None,
+                    version="2.4.0",
+                    url="https://github.com/jhuus/HawkEars/releases/download/2.4.0-songs-only/ckpt-songs-only.zip",
+                    sha256="c924de7fe4ef9a84ab9931e4fe090b8d421e7cd0ebd3c18cc94328e95734850d",
+                    required_files=SONGS_ONLY_FILES,
                 ),
             ),
             birdcode_bundle=ModelBundle(

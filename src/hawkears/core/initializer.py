@@ -91,7 +91,7 @@ def get_initialization_status(
 
     for bundle in package_region.bundles:
         directory = bundle_paths[bundle.name]
-        if not _has_models(directory):
+        if not _has_bundle_files(directory, bundle):
             missing_bundles.append(bundle.name)
             continue
         if manifest is not None and not _manifest_bundle_is_current(
@@ -532,6 +532,7 @@ def _bundle_paths(
                 getattr(getattr(config, bundle.config_section), bundle.config_key)
             )
             for bundle in package_region.bundles
+            if bundle.config_key is not None
         }
     except (AttributeError, TypeError, ValueError):
         # Structured defaults below remain usable while diagnosing bad local config.

@@ -14,7 +14,11 @@ from britekit.core.exceptions import InferenceError
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.frame_cache import Recording, SongCache
-from hawkears.core.package_regions import default_package_region, package_resources
+from hawkears.core.package_regions import (
+    SONGS_ONLY_DIRECTORY,
+    default_package_region,
+    package_resources,
+)
 from hawkears.core.worker_models import Predictor
 
 
@@ -64,7 +68,7 @@ class SongDetector:
     """One worker's predictor. Return all supported species for future selections."""
 
     def __init__(self, data_root: Path, cfg: HawkEarsBaseConfig, device: str):
-        folder = data_root / "data" / "ckpt-songs-only"
+        folder = data_root / SONGS_ONLY_DIRECTORY
         if not (folder / "songs-only.ckpt").is_file():
             raise FileNotFoundError(f"Missing songs-only checkpoint in {folder}")
         config = deepcopy(cfg)
@@ -167,6 +171,6 @@ class SongFilter:
                 )
             except FileNotFoundError as exc:
                 raise InferenceError(
-                    f"{exc}. Install the songs-only model under data/ckpt-songs-only."
+                    f"{exc}. Run 'hawkears init --dest \"{self.data_root}\"' to install the songs-only model."
                 ) from exc
         return self.detector.predict(recording_path, decoded_audio=decoded_audio)

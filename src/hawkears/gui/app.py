@@ -199,6 +199,7 @@ def _run_packaging_smoke_test() -> int:
     required_resources = (
         resources.joinpath("yaml", "default.yaml"),
         resources.joinpath("data", "classes.csv"),
+        resources.joinpath("data", "songs-only.json"),
         resources.joinpath("data", "taxonomy.csv"),
         resources.joinpath("data", "locations.db"),
         resources.joinpath("recordings", "CommonYellowthroat.mp3"),

@@ -50,3 +50,19 @@ def birdcode_files():
         }
     )
     return files
+
+
+@pytest.fixture
+def install_song_files():
+    """Create the complete packaged model layout without downloading weights."""
+    from hawkears.core.package_regions import SONGS_ONLY_DIRECTORY, SONGS_ONLY_FILES
+
+    def install(root):
+        directory = root / SONGS_ONLY_DIRECTORY
+        for name in SONGS_ONLY_FILES:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        return directory
+
+    return install

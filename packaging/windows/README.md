@@ -63,9 +63,13 @@ certificate verification to work around this error. The packaging smoke test
 does not perform a network download, so first-run setup remains a required check.
 
 1. Run `HawkEars.exe` directly from `HawkEars.dist`.
-2. Complete first-run setup in a new data directory.
-3. Analyze a short recording with CUDA.
-4. Temporarily force CPU use and repeat the analysis.
+2. Complete first-run setup in a new data directory. Confirm that
+   `data/models.json` lists `main`, `low_band` and `songs_only`.
+3. With CUDA, create a Canada / Northern USA project and select Common
+   Yellowthroat. Analyze the bundled sample with **Songs only** enabled and
+   caching disabled so the model runs.
+4. Force CPU use and repeat with caching disabled to exercise the ONNX model.
+   Then enable caching and repeat twice to check reuse.
 5. Build and install with Inno Setup.
 6. Verify Start menu and optional desktop shortcuts.
 7. Double-click a `.hawkears` project.

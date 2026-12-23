@@ -19,7 +19,7 @@
 
 The HawkEars GUI provides a project-based workflow for analyzing recordings, reviewing detections, and exporting reports and labels.
 
-This guide describes the current source build. The [Windows 2.3 installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe) predates the global GUI. For a Python installation, run `hawkears init` to set up a new data directory and `hawkears gui` to launch. Full coverage of the 431 Canadian targets requires HawkEars 2.4 checkpoints. The default HawkEars download still supplies 2.3.
+This guide describes the current source build. The [Windows 2.3 installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe) predates the global GUI. For a Python installation, run `hawkears init` to set up a new data directory and `hawkears gui` to launch. Full coverage of the 431 Canadian targets requires HawkEars 2.4 checkpoints. The default setup includes the 2.4 main, low-band and songs-only models. When upgrading, select your existing data directory in setup to install missing or outdated bundles.
 
 **Back up older projects before opening them.** HawkEars upgrades the file in place. Projects created before scope selection retain Canada / Northern USA scope. Keep the backup if you need to return to an earlier release.
 
@@ -57,6 +57,7 @@ Each analysis run stores a snapshot of its settings and target species, so you c
 The Analyze page provides the main inference settings:
 
 * **Minimum score** excludes detections below the specified score.
+* **Songs only** is available in Canada / Northern USA projects and starts unchecked. In **Project → Edit species**, the **Songs only** column marks the 162 supported birds with **Yes**. The filter suppresses calls for these birds and leaves other species unchanged. Retained frames keep their original confidence. The project saves this option, and resumed runs use their original setting.
 * **Models** selects HawkEars, BirdCODE, BirdNET or any combination of the three.
 * **HawkEars models** selects one to four networks when HawkEars is included. More models generally improve accuracy but take longer.
 * **Worker threads** controls how many recordings are processed at the same time. Increasing this value can improve throughput, but also increases memory use.
@@ -68,6 +69,8 @@ The Analyze page provides the main inference settings:
 **Cache inference results** is on by default and saved per project. It stores frame scores in `HawkEars-cache` in the recording directory. Change the threshold or target species to reuse scores for unchanged recordings. Each scope and model combination has its own cache. Turn the option off to bypass the cache without deleting it.
 
 For a quick check, run the same directory twice with different minimum scores. The second run should report cached scores. New or modified files still need inference. HawkEars checks the relative path, file size and modification time. Clear the cache if you replace audio while preserving all three. Selecting Ruffed Grouse or Spruce Grouse for the first time can require an additional low-band analysis.
+
+To compare all detections with songs, leave caching enabled and run once with **Songs only** off, then again with it on. The second run reuses the main scores and adds song scores only for recordings where a selected, supported bird reaches the minimum score. Changing targets or lowering the score can trigger song analysis for additional recordings. **Needed** allows for every recording that might need song scores, so actual disk use can be lower.
 
 The sidebar shows **Cache used** across all configurations, **Needed** for additional uncached recordings before compression, and **Disk free** on the recording drive. A dash means the value is unavailable. Choose **Clear cache…** from the project menu to remove cached scores for all projects sharing that recording directory. Recordings and saved results are preserved.
 

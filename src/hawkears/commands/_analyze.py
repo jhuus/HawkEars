@@ -624,7 +624,7 @@ def analyze(
 @click.option(
     "--songs-only",
     is_flag=True,
-    help="Keep only songs for supported Canadian birds. Other species and raw frames are unchanged.",
+    help="Filter supported birds to songs in Canada scope. Other species and raw frames are unchanged. Use --cache to reuse song scores.",
 )
 @click.option(
     "--cache",

@@ -12,6 +12,7 @@
   - [Location and Date Processing](#location-and-date-processing)
   - [Specifying Ensemble Size](#specifying-ensemble-size)
   - [Enabling or Disabling the Low-band Classifier](#enabling-or-disabling-the-low-band-classifier)
+  - [Filtering for Songs](#filtering-for-songs)
 - [Summarizing Analysis Output](#summarizing-analysis-output)
 - [Command-line Options](#command-line-options)
 - [Configuration](#configuration)
@@ -80,7 +81,7 @@ After installing with pip, either for a new or upgraded installation, initialize
 ```
 hawkears init
 ```
-This creates and populates several directories under the current working directory, and downloads the model checkpoint files. For an upgrade, this replaces the old model checkpoint files with new ones. Use `--dest <path>` to specify an alternative location, then change to that directory before running CLI analysis.
+The default installation includes the HawkEars 2.4 main, low-band and songs-only models. Run the same command in your existing data directory after upgrading. It downloads missing or outdated bundles, verifies each archive against its SHA-256 digest and preserves existing settings. The songs-only files are installed in `data/ckpt-songs-only`. Use `--dest <path>` to specify an alternative location, then change to that directory before running CLI analysis.
 
 ### Installing BirdCODE for the CLI
 
@@ -159,8 +160,8 @@ hawkears gui
 
 Back up older projects before opening them. The GUI upgrades the project file
 in place and keeps existing projects in Canada / Northern USA scope.
-Full Canadian coverage requires HawkEars 2.4 checkpoints. The default model
-download still supplies 2.3. Check target coverage before starting a run.
+The default download provides HawkEars 2.4 checkpoints for full Canadian
+coverage. Check target coverage before starting a run.
 
 On **Project**, select **Canada / Northern USA** or **Global** and choose
 target species. Preview coverage in **Edit species**. Global projects use the
@@ -296,6 +297,19 @@ The `--models` option lets you set the number of models in the main ensemble, fr
 
 HawkEars uses a separate classifier to identify low-frequency Ruffed Grouse and Spruce Grouse sounds. If you aren't interested in those, you can make inference run a little faster by specifying `--no-low-band` to disable the low-band classifier. The low-band classifier is disabled by default for CPU inference and enabled for CUDA or Apple Metal inference. Use `--low-band` to enable it for CPU inference.
 
+### Filtering for Songs
+
+Use `--songs-only` in Canada / Northern USA scope to suppress calls for the [162 supported birds](install/canada/data/songs-only.json). The option is off by default. Other species keep their usual detections. To compare results without repeating the main inference, run both commands on the same recordings.
+
+```shell
+hawkears analyze recordings --cache -o all-results
+hawkears analyze recordings --cache --songs-only -o song-results
+```
+
+The song detector runs once per recording when a selected, supported bird reaches the minimum score and no valid song scores are cached. Lowering the threshold or adding species can qualify additional recordings. Updating the song model invalidates only its scores.
+
+For each species, a frame must meet the main detection threshold, score higher for song than call, and reach the song threshold (0.50 for most species). HawkEars also keeps the adjacent quarter-second frame on either side if it meets the main threshold. Retained frames keep their original confidence. The filter also applies to rarity labels. Raw `--rtype frames` exports are unchanged, and `--top` cannot be combined with `--songs-only`.
+
 ## Summarizing Analysis Output
 
 The GUI provides [reports and exports](GUI.md#reports-and-exports) for analysis and reviewed results. For CLI output, use the following BriteKit command to generate summary reports. BriteKit is installed as a HawkEars dependency:
@@ -372,6 +386,8 @@ The following are "flag" options, which are used with no corresponding parameter
     * If specified, enable the low-band classifier used to detect low-frequency Ruffed Grouse drumming and Spruce Grouse wing beats.
 * `--no-low-band`
     * If specified, disable the low-band classifier used to detect low-frequency Ruffed Grouse drumming and Spruce Grouse wing beats.
+* `--songs-only`
+    * [Filter supported Canadian birds to songs](#filtering-for-songs). Other species are unaffected.
 * `--quiet`
     * If specified, suppress most console output.
 * `--help`

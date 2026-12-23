@@ -5,6 +5,7 @@ from pathlib import Path
 
 from britekit import util
 
+from hawkears.core.package_regions import SONGS_ONLY_DIRECTORY
 from hawkears.core.config_loader import load_auxiliary_config
 from hawkears.core.frame_cache import (
     CacheConfig,
@@ -121,7 +122,7 @@ def create_song_cache(cache: FrameCache, data_root: Path):
     from hawkears.core.songs_only import song_thresholds
 
     def identity():
-        folder = data_root / "data" / "ckpt-songs-only"
+        folder = data_root / SONGS_ONLY_DIRECTORY
         return _models(folder, None, cache.config.inference["backend"])
 
     return SongCache(cache, tuple(song_thresholds()), identity)

@@ -62,6 +62,7 @@ def test_init_installs_local_birdcode_and_preserves_hawkears_manifest(
     assert installed["birdcode"]["sha256"] == digest
     assert installed["main"] == prior["main"]
     assert installed["low_band"] == prior["low_band"]
+    assert installed["songs_only"] == prior["songs_only"]
     assert (root / "data" / "licenses" / "BirdCODE-MIT.txt").is_file()
 
     initializer.initialize(root, downloader=lambda *_: None)
@@ -215,7 +216,7 @@ def test_init_installs_compact_occurrence_and_location_catalog(tmp_path, monkeyp
     assert occurrence_path.is_file()
     assert location_path.is_file()
     assert OccurrencePickleProvider(occurrence_path).format_version == 2
-    assert len(downloads) == 2
+    assert len(downloads) == 3
     assert all(download[2]["expected_sha256"] for download in downloads)
     manifest = json.loads((tmp_path / "data" / "models.json").read_text())
     assert manifest["format_version"] == 2
@@ -227,8 +228,9 @@ def test_init_installs_compact_occurrence_and_location_catalog(tmp_path, monkeyp
 
 
 def test_api_init_adopts_complete_legacy_models_without_downloading(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, install_song_files
 ):
+    install_song_files(tmp_path)
     for name in ("ckpt", "ckpt-low-band"):
         directory = tmp_path / "data" / name
         directory.mkdir(parents=True)
@@ -264,6 +266,7 @@ def test_cli_init_replaces_existing_models(tmp_path, monkeypatch):
     assert downloads == [
         tmp_path / "data" / "ckpt",
         tmp_path / "data" / "ckpt-low-band",
+        tmp_path / "data" / "ckpt-songs-only",
     ]
 
 
@@ -281,7 +284,11 @@ def test_init_uses_explicit_checkpoint_directories(tmp_path, monkeypatch):
         checkpoint_directories={"main": main},
     )
 
-    assert downloads == [main, tmp_path / "data" / "ckpt-low-band"]
+    assert downloads == [
+        main,
+        tmp_path / "data" / "ckpt-low-band",
+        tmp_path / "data" / "ckpt-songs-only",
+    ]
     manifest = json.loads((tmp_path / "data" / "models.json").read_text())
     assert manifest["bundles"]["main"]["path"] == "external/main"
 
@@ -361,7 +368,7 @@ def test_additive_install_preserves_user_resources_and_repeated_install_skips(
         assert (root / name).read_bytes() == before[name]
     old_manifest = json.loads(before["data/models.json"])
     manifest = json.loads((root / "data/models.json").read_bytes())
-    for family in ("main", "low_band"):
+    for family in ("main", "low_band", "songs_only"):
         assert manifest["bundles"][family] == old_manifest["bundles"][family]
 
     def unexpected(*args, **kwargs):
@@ -546,3 +553,55 @@ def test_birdnet_install_verifies_both_files_and_preserves_previous_install(
         initializer.initialize(root, models="birdnet", force=True)
     assert (directory / labels).read_bytes() != fixture_files[labels]
     assert manifest.read_bytes() == before
+
+
+def test_upgrade_installs_only_missing_or_stale_song_bundle(tmp_path, monkeypatch):
+    from hawkears.core.package_regions import SONGS_ONLY_DIRECTORY, SONGS_ONLY_FILES
+
+    data = tmp_path / "data"
+    for name in ("ckpt", "ckpt-low-band"):
+        (data / name).mkdir(parents=True)
+        (data / name / "legacy.ckpt").write_bytes(b"custom")
+    archive = tmp_path / "songs.zip"
+    with zipfile.ZipFile(archive, "w") as stream:
+        for name in SONGS_ONLY_FILES:
+            stream.writestr(f"ckpt-songs-only/{name}", b"weights")
+    downloads = []
+
+    original = initializer.download_and_extract
+
+    def install(url, destination, **kwargs):
+        downloads.append((url, destination, kwargs["expected_sha256"]))
+        original(archive.as_uri(), destination, required_files=kwargs["required_files"])
+
+    monkeypatch.setattr(initializer, "download_and_extract", install)
+    initializer.initialize(tmp_path)
+    directory = tmp_path / SONGS_ONLY_DIRECTORY
+    assert downloads == [
+        (
+            "https://github.com/jhuus/HawkEars/releases/download/2.4.0-songs-only/ckpt-songs-only.zip",
+            directory,
+            "c924de7fe4ef9a84ab9931e4fe090b8d421e7cd0ebd3c18cc94328e95734850d",
+        )
+    ]
+    assert initializer.is_initialized(tmp_path)
+    manifest_path = data / "models.json"
+    manifest = json.loads(manifest_path.read_text())
+    bundle = manifest["bundles"]["songs_only"]
+    assert bundle["path"] == "data/ckpt-songs-only"
+    assert bundle["version"] == "2.4.0"
+    initializer.initialize(tmp_path)
+    assert len(downloads) == 1
+    bundle["sha256"] = "old"
+    manifest_path.write_text(json.dumps(manifest))
+    assert initializer.get_initialization_status(tmp_path).outdated_bundles == (
+        "songs_only",
+    )
+    initializer.initialize(tmp_path)
+    (directory / SONGS_ONLY_FILES[-1]).unlink()
+    assert initializer.get_initialization_status(tmp_path).missing_bundles == (
+        "songs_only",
+    )
+    initializer.initialize(tmp_path)
+    assert downloads == [downloads[0]] * 3
+    assert initializer.is_initialized(tmp_path)

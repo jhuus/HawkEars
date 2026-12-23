@@ -100,7 +100,9 @@ def test_local_taxonomy_overrides_packaged_default(tmp_path, monkeypatch):
     assert Path(config.hawkears.taxonomy_file) == taxonomy
 
 
-def test_application_readiness_requires_catalogs_and_both_model_sets(tmp_path):
+def test_application_readiness_requires_catalogs_and_all_model_sets(
+    tmp_path, install_song_files
+):
     (tmp_path / "yaml").mkdir()
     (tmp_path / "yaml" / "default.yaml").touch()
     data = tmp_path / "data"
@@ -115,8 +117,12 @@ def test_application_readiness_requires_catalogs_and_both_model_sets(tmp_path):
     (data / "ckpt-low-band").mkdir()
     (data / "ckpt-low-band" / "low.onnx").touch()
 
+    assert not is_application_ready(tmp_path)
+    directory = install_song_files(tmp_path)
     assert is_application_ready(tmp_path)
     assert is_initialized(tmp_path)
+    (directory / "songs-only.onnx").unlink()
+    assert not is_application_ready(tmp_path)
 
 
 def test_initialization_status_reports_missing_and_outdated_bundles(tmp_path):
@@ -137,11 +143,11 @@ def test_initialization_status_reports_missing_and_outdated_bundles(tmp_path):
     status = get_initialization_status(tmp_path)
 
     assert not status.ready
-    assert status.missing_bundles == ("low_band",)
+    assert status.missing_bundles == ("low_band", "songs_only")
     assert status.outdated_bundles == ("main",)
 
 
-def test_version_one_manifest_uses_default_bundle_paths(tmp_path):
+def test_version_one_manifest_uses_default_bundle_paths(tmp_path, install_song_files):
     (tmp_path / "yaml").mkdir()
     (tmp_path / "yaml" / "default.yaml").touch()
     data = tmp_path / "data"
@@ -152,17 +158,23 @@ def test_version_one_manifest_uses_default_bundle_paths(tmp_path):
         directory = data / name
         directory.mkdir()
         (directory / "model.ckpt").touch()
+    install_song_files(tmp_path)
     bundles = default_package_region().bundles
     manifest = {
         "format_version": 1,
-        "bundles": {bundle.name: {"version": bundle.version} for bundle in bundles},
+        "bundles": {
+            bundle.name: {"version": bundle.version, "sha256": bundle.sha256}
+            for bundle in bundles
+        },
     }
     (data / "models.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     assert get_initialization_status(tmp_path).ready
 
 
-def test_initialization_status_uses_configured_checkpoint_paths(tmp_path, monkeypatch):
+def test_initialization_status_uses_configured_checkpoint_paths(
+    tmp_path, monkeypatch, install_song_files
+):
     monkeypatch.setattr(config_loader.util, "get_device", lambda: "cpu")
     config_loader._base_configs.clear()
     (tmp_path / "yaml").mkdir()
@@ -173,6 +185,7 @@ def test_initialization_status_uses_configured_checkpoint_paths(tmp_path, monkey
     )
     data = tmp_path / "data"
     data.mkdir()
+    install_song_files(tmp_path)
     (data / "classes.csv").touch()
     (data / "locations.db").touch()
     for name in ("main", "low"):
