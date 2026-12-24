@@ -42,6 +42,10 @@ class SoundAlikeHeuristics:
             scores = frame_map[:, index]
             peak = scores.max()
             other = frame_map[:, source]
+            if code == "FLOW":
+                if peak >= rules.FLOW_SUPPORT:
+                    self._mourning_doves(scores, other)
+                continue
             if code in ("VIRA", "AMBI"):
                 # Judge each call separately, even in a recording containing
                 # a high-confidence detection of the same species elsewhere.
@@ -85,6 +89,31 @@ class SoundAlikeHeuristics:
                     if len(_runs(quiet, rules.BWHA_CLEAR_SECONDS * self.fps)):
                         covered[start:end] = False
             scores[covered] = 0
+
+    def _mourning_doves(self, owl, dove):
+        # Require repeated, unambiguous dove evidence before accepting even
+        # weak local dove scores. The same coo can score much higher as FLOW.
+        evidence = np.flatnonzero(
+            (dove >= rules.FLOW_MODO_MIN) & (owl < rules.FLOW_MAX_AT_MODO)
+        )
+        spacing = round(rules.FLOW_MODO_SPACING_SECONDS * self.fps)
+        pos = 0
+        for _ in range(rules.FLOW_MODO_COUNT - 1):
+            if pos == len(evidence):
+                return
+            pos = np.searchsorted(evidence, evidence[pos] + spacing)
+        if pos == len(evidence):
+            return
+
+        # Protect each strong owl phrase independently, even if another
+        # phrase in this recording can be explained by a dove.
+        radius = round(rules.FLOW_MODO_RADIUS_SECONDS * self.fps)
+        for start, end in _runs(owl >= rules.FLOW_SUPPORT):
+            if owl[start:end].max() >= rules.FLOW_PROTECT:
+                continue
+            nearby = dove[max(0, start - radius) : end + radius]
+            if nearby.max() >= rules.FLOW_MODO_LOCAL:
+                owl[start:end] = 0
 
     def _peepers(self, scores, other):
         high = other >= rules.ACOUSTIC_FLOOR

@@ -295,3 +295,53 @@ def test_occurrence_and_rarities_preserve_acoustic_identity_and_selection():
     other = raw.copy()
     assert a._update_frame_map(other, "site") is None
     np.testing.assert_array_equal(scores, other)
+
+
+@pytest.mark.parametrize("mode", HE_MODES)
+def test_dove_confusion_is_local_and_cache_safe(mode):
+    mgr = manager("FLOW", "MODO", mode=mode)
+    raw = np.zeros((80, 2), dtype=np.float32)
+    raw[[0, 20, 40], 1] = 0.80
+    raw[45:48, 0] = [0.45, 0.955, 0.55]
+    raw[51, 1] = 0.20  # One second after the last supported frame.
+    raw[56, 0] = 0.91  # Beyond the radius.
+    raw[65:68, 0] = [0.5, 0.97, 0.85]
+    raw[65, 1] = 0.81
+    raw[79, 0] = 0.83
+    raw[75, 1] = 0.2
+    expected = raw.copy()
+    expected[45:48, 0] = expected[79, 0] = 0
+    raw.flags.writeable = False
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), expected)
+    cached = mgr.process_cached("test", FrameData(raw, 20), 0)
+    np.testing.assert_array_equal(cached, expected)
+
+
+@pytest.mark.parametrize(
+    "last,dove,owl,local,suppress",
+    [
+        (39, 0.8, 0, 0.33, False),
+        (40, 0.799, 0, 0.33, False),
+        (40, 0.8, 0.50, 0.33, False),
+        (40, 0.8, 0, 0.199, False),
+        (40, 0.8, 0, 0.20, True),
+    ],
+)
+def test_flow_requires_spaced_dove_evidence(last, dove, owl, local, suppress):
+    mgr = manager("FLOW", "MODO", include=["FLOW"])
+    raw = np.zeros((60, 2))
+    raw[0:3, 1] = raw[20, 1] = 0.85
+    raw[last] = [owl, dove]
+    raw[55] = [0.95, local]
+    result = mgr.adjusted_scores("test", raw, 0)
+    assert result[55, 0] == (0 if suppress else 0.95)
+    np.testing.assert_array_equal(result[:, 1], raw[:, 1])
+
+
+@pytest.mark.parametrize("mode", EXTERNAL_MODES)
+def test_dove_rule_skips_external_only_modes(mode):
+    mgr = manager("FLOW", "MODO", mode=mode)
+    raw = np.zeros((60, 2))
+    raw[[0, 20, 40], 1] = 0.9
+    raw[55] = [0.95, 0.33]
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)

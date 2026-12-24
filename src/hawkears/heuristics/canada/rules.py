@@ -124,6 +124,7 @@ ACOUSTIC_PAIRS = {
     "SWTH": "FROG-PEEP",
     "VIRA": "RWBL",
     "AMBI": "FROG-PEEP",
+    "FLOW": "MODO",
 }
 ACOUSTIC_FLOOR = 0.50
 WTSP_RADIUS_SECONDS = 1.25
@@ -138,6 +139,16 @@ BWHA_MIN_SECONDS = 2
 BWHA_CLEAR_SECONDS = 1
 SWTH_MIN_SECONDS = 0.5
 SWTH_REPEAT_SECONDS = (2, 30)  # inclusive, measured between call starts
+
+# Mourning Dove coos can resemble Flammulated Owl calls.
+FLOW_SUPPORT = 0.45
+FLOW_PROTECT = 0.97
+FLOW_MODO_MIN = 0.80
+FLOW_MAX_AT_MODO = 0.50
+FLOW_MODO_COUNT = 3
+FLOW_MODO_SPACING_SECONDS = 5
+FLOW_MODO_RADIUS_SECONDS = 1
+FLOW_MODO_LOCAL = 0.20
 
 # A short, moderate call needs independent evidence of its competitor.
 MARSH_SHORT_SECONDS = 1.5
