@@ -895,14 +895,10 @@ class Analyzer:
         )
 
     def _update_frame_map(self, frame_map, recording_path):
-        """
-        Apply updates to the frame map containing initial scores:
+        """Apply selection and occurrence once, after acoustic processing.
 
-        1. Set scores to zero for excluded classes
-        2. Set scores to zero for low-occurrence (rare) classes
-
-        Also return a rarities_frame_map containing scores for class that
-        were set to zero due to low occurrence.
+        A rarity keeps the original species and its pre-location scores.
+        Missing geographic coverage cannot exclude a species.
         """
         import numpy as np
 
@@ -932,6 +928,17 @@ class Analyzer:
             ):
                 occurrence = self.occur_mgr.get_value(recording_path, info.model_name)
                 if min_occurrence is not None and occurrence < min_occurrence:
+                    if logger.isEnabledFor(logging.DEBUG) and np.any(
+                        frame_map[:, class_index] >= self.cfg.infer.min_score
+                    ):
+                        logger.debug(
+                            "%s occurrence %s %.6f below %.6f, save_rarities=%s",
+                            recording_path,
+                            info.model_code,
+                            occurrence,
+                            min_occurrence,
+                            save_rarities,
+                        )
                     if save_rarities:
                         rarities_frame_map[:, class_index] = frame_map[:, class_index]
 

@@ -149,3 +149,49 @@ def test_adjustments_are_specific_to_validated_mode():
         mgr.adjusted_scores("test", raw, 0),
         [[0.75 ** (1.5 + 0.25**3), 0.75 ** (1 + 0.25**3), 0.75]],
     )
+
+
+def test_all_geographic_pairs_preserve_original_species_even_with_partial_coverage():
+    from hawkears.heuristics.canada.rules import LOCATION_PAIRS
+
+    pairs = [(src, dst) for src, others in LOCATION_PAIRS.items() for dst in others]
+    assert len(pairs) == 44
+    for src, dst in pairs:
+        occ = SimpleNamespace(get_value=lambda _, name: 0.0 if name == src else 0.20)
+        mgr = manager(src, dst, occurrence=occ)
+        raw = np.array([[0.95, 0], [0.92, 0.25]])
+        coverage = np.array([[True, False], [True, True]])
+        # Some species have acoustic score penalties in either arm.
+        acoustic = manager(src, dst).adjusted_scores("file", raw, 0, coverage)
+        result = mgr.adjusted_scores("file", raw, 0, coverage)
+        np.testing.assert_array_equal(result, acoustic)
+        assert (result[:, 0] > 0.70).all()
+        assert (result[:, 1] < 0.70).all()
+
+
+def test_occurrence_and_rarities_preserve_acoustic_identity_and_selection():
+    from hawkears.core.analyzer import Analyzer
+
+    rates = {"BOOW": 0.00064, "WISN": 0.36, "RNSA": 0.0, "YBSA": 0.30, "RBSA": 0.0002}
+    occ = SimpleNamespace(
+        class_name_set=set(rates), get_value=lambda _, name: rates[name]
+    )
+    mgr = manager(
+        *rates, "Rooster", "HUGO", include=[*rates, "Rooster"], occurrence=occ
+    )
+    mgr.class_mgr.class_info_by_code("RNSA").name = "Custom"
+    a = Analyzer.__new__(Analyzer)
+    a.check_occurrence = True
+    a.class_mgr = mgr.class_mgr
+    a.occur_mgr = occ
+    a.cfg = mgr.cfg
+    a.cfg.hawkears.save_rarities = True
+    raw = np.array([[0.99, 0.59, 0.91, 0.1, 0.94, 0.88, 0.97]])
+    scores = mgr.adjusted_scores("site", raw, 0)
+    rare = a._update_frame_map(scores, "site")
+    np.testing.assert_array_equal(scores, [[0.99, 0.59, 0, 0.1, 0.94, 0.88, 0]])
+    np.testing.assert_array_equal(rare, [[0, 0, 0.91, 0, 0, 0, 0]])
+    a.cfg.hawkears.save_rarities = False
+    other = raw.copy()
+    assert a._update_frame_map(other, "site") is None
+    np.testing.assert_array_equal(scores, other)

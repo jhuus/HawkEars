@@ -36,7 +36,6 @@ class CanadaHeuristicsManager(HeuristicsManager):
     ):
         super().__init__()
         self.cfg = cfg
-        self.occur_mgr = occur_mgr
         self.class_mgr = class_mgr
         self.device = get_device()
 
@@ -44,9 +43,7 @@ class CanadaHeuristicsManager(HeuristicsManager):
             cfg, class_mgr, occur_mgr, audio, self.device, defer_predictor=cache
         )
         self.weak = WeakDetectionHeuristics(cfg, class_mgr)
-        self.soundalike = SoundAlikeHeuristics(
-            cfg, class_mgr, occur_mgr, audio, self.device
-        )
+        self.soundalike = SoundAlikeHeuristics(cfg, class_mgr)
         self.boost = BoostScoreHeuristics(cfg, class_mgr, occur_mgr, audio, self.device)
         self.lower = LowerScoreHeuristics(cfg, class_mgr, occur_mgr, audio, self.device)
 
@@ -110,9 +107,6 @@ class CanadaHeuristicsManager(HeuristicsManager):
             self.weak(frame_map)
         with self._trace("soundalike", recording_path, frame_map):
             self.soundalike.acoustic(frame_map)
-        if self.occur_mgr is not None:
-            with self._trace("geographic", recording_path, frame_map):
-                self.soundalike.geographic(frame_map, recording_path, coverage)
         with self._trace("boost", recording_path, frame_map):
             self.boost(recording_path, frame_map, start_seconds)
         with self._trace("penalty", recording_path, frame_map):

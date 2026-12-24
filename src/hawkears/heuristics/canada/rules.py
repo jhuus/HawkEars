@@ -67,7 +67,8 @@ MIN_DOMINANT_FRACTION = 0.75
 DOMINANCE_MARGIN = 0.05
 ANHU_CEILING = 0.85
 
-# Ordered candidates for geographic soundalikes.
+# Historical candidate pairs for evaluation only. Location can filter a
+# reported species, but cannot supply acoustic evidence for a substitute.
 LOCATION_PAIRS = {
     "ATPU": ("TUPU",),
     "BAGO": ("COGO",),
@@ -113,6 +114,7 @@ LOCATION_PAIRS = {
 # Independent runs of this duration survive the indicated directional discount.
 PROTECTED_RUN_SECONDS = {("BAIS", "SPPI"): 1.0}
 
+ACOUSTIC_PAIRS = {"BWHA": "WTSP", "VATH": "WTSP", "SWTH": "FROG-PEEP"}
 ACOUSTIC_FLOOR = 0.50
 WTSP_RADIUS_SECONDS = 1.25
 WTSP_MIN_OVERLAP = 0.50

@@ -117,6 +117,8 @@ class OccurrenceManager:
         if len(date_str) >= 4:
             month = int(date_str[-4:-2])
             day = int(date_str[-2:])
+            if not 1 <= month <= 12 or not 1 <= day <= 31:
+                return None
             week_num = (month - 1) * 4 + min(4, (day - 1) // 7 + 1)
             return week_num - 1
         else:
@@ -207,8 +209,7 @@ class OccurrenceManager:
             if self.date == "file":
                 week_num = self._get_week_num_from_filename(name)
                 if week_num is None:
-                    logging.error(f"Error: unable to extract valid date from {name}.")
-                    continue
+                    logging.warning("No date in %s, using peak annual occurrence", name)
 
             self.file_info[name] = (region, week_num)
 
@@ -218,7 +219,8 @@ class OccurrenceManager:
         ), f"Class {class_name} not found."
 
         if class_name not in self.class_name_set:
-            return 0.0
+            # Unmodelled species have no basis for geographic exclusion.
+            return 1.0
 
         recording_key = self._recording_key(recording_path)
         filename = Path(recording_path).name
@@ -234,12 +236,7 @@ class OccurrenceManager:
             date = self.date if hasattr(self, "date") else self.cfg.hawkears.date
             if date == "file":
                 week_num = self._get_week_num_from_filename(filename)
-                if week_num is None:
-                    logging.error(
-                        f"Error: unable to extract valid date from {filename}."
-                    )
-                    return 0.0
-        if region is None and week_num is None:
+        if region is None:
             # skip location/date filtering for this one,
             # e.g. a filelist entry with an invalid location
             return 1.0

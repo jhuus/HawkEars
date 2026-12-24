@@ -287,7 +287,9 @@ By default, labels are generated for birds only. This is because amphibians, mam
 
 ### Location and Date Processing
 
-When possible, you should provide locations and dates to the analyze command. In the simplest case this will filter out bird species that are "too rare" at that location/date. They are considered too rare if their occurrence value falls below the value specified in the min_occurrence config parameter. In some cases, HawkEars uses location and date values to identify a species. For example, if the neural networks identify an Eastern Towhee on the west coast of Canada, HawkEars will switch the ID to Spotted Towhee, since they sound very similar and Eastern Towhee is not found there. There are several ways to provide the location and date, as described [below](#command-line-options).
+In Canada scope, HawkEars uses location and date to filter species whose occurrence falls below `min_occurrence` (default 0.0002). With a location and no usable date, it uses the maximum occurrence over the year. Species without occurrence coverage pass through. Location never changes a detection to another species. When `save_rarities` is enabled, the separate rarity output keeps each filtered species and its score before location filtering. See the [command-line options](#command-line-options) for ways to supply locations and dates.
+
+In Canada scope, HawkEars-only runs apply acoustic corrections to weak soundalikes and species-specific score adjustments. A species with at least 24 frames above 0.85 can receive a boost within 15 seconds of those frames. BirdNET, BirdCODE and combined modes skip those adjustments. The optional low-band classifier and occurrence filter are independent. Cached scores and raw frame exports are unchanged.
 
 ### Specifying Ensemble Size
 
@@ -295,7 +297,7 @@ The `--models` option lets you set the number of models in the main ensemble, fr
 
 ### Enabling or Disabling the Low-band Classifier
 
-HawkEars uses a separate classifier to identify low-frequency Ruffed Grouse and Spruce Grouse sounds. If you aren't interested in those, you can make inference run a little faster by specifying `--no-low-band` to disable the low-band classifier. The low-band classifier is disabled by default for CPU inference and enabled for CUDA or Apple Metal inference. Use `--low-band` to enable it for CPU inference.
+HawkEars uses a separate classifier to identify low-frequency Ruffed Grouse and Spruce Grouse sounds. Its scores can raise the main model score when they reach 0.80 for Ruffed Grouse or 0.85 for Spruce Grouse. These thresholds apply only to the auxiliary classifier. If you aren't interested in those, you can make inference run a little faster by specifying `--no-low-band` to disable the low-band classifier. The low-band classifier is disabled by default for CPU inference and enabled for CUDA or Apple Metal inference. Use `--low-band` to enable it for CPU inference.
 
 ### Filtering for Songs
 

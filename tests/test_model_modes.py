@@ -1,7 +1,6 @@
 import json
 import numpy as np
 import pytest
-from types import SimpleNamespace
 
 from britekit.core.exceptions import InferenceError
 from hawkears.core.config_loader import get_config
@@ -13,7 +12,6 @@ from hawkears.core.model_modes import (
     parse_model_mode,
     regional_class_rows,
 )
-from hawkears.heuristics.canada.soundalike import SoundAlikeHeuristics
 
 
 def test_combination_uses_only_available_model_scores():
@@ -212,23 +210,3 @@ def test_birdnet_overlap_under_infer_in_defaults_and_overrides(tmp_path):
         get_config(str(override), data_root=tmp_path).hawkears.birdnet_overlap_seconds
         == 1.5
     )
-
-
-def test_soundalike_reassignment_requires_coverage_for_both_species():
-    species = {
-        "ATPU": SimpleNamespace(model_name="Atlantic Puffin", index=0, include=True),
-        "TUPU": SimpleNamespace(model_name="Tufted Puffin", index=1, include=True),
-    }
-    rule = SoundAlikeHeuristics.__new__(SoundAlikeHeuristics)
-    rule.with_location = {"ATPU": [SimpleNamespace(soundalike="TUPU", enabled=True)]}
-    rule.class_mgr = SimpleNamespace(class_info_by_code=species.get)
-    rule.occur_mgr = SimpleNamespace(
-        get_value=lambda _, name: 0.5 if name == "Tufted Puffin" else 0.0
-    )
-    rule.max_rare = 0.001
-    rule.min_common = 0.01
-    scores = np.array([[0.8, 0], [0.7, 0.2]])
-
-    rule.geographic(scores, "example.wav", np.array([[True, False], [True, True]]))
-
-    np.testing.assert_array_equal(scores, [[0.8, 0], [0, 0.7]])

@@ -187,3 +187,33 @@ def test_absent_species_is_filtered_when_region_has_other_occurrence_data():
     manager = _occurrence_manager_for_region("XX-FULL")
 
     assert manager.get_value("recording.mp3", "Test species") == 0.0
+
+
+def test_missing_file_date_uses_annual_region_instead_of_zero():
+    manager = _occurrence_manager_for_region("XX-FULL")
+    manager.date = "file"
+    manager.recording_paths = ["no-date.mp3"]
+    manager._process_recordings()
+    assert manager.file_info["no-date.mp3"] == ("XX-FULL", None)
+    calls = []
+
+    def value(**kw):
+        calls.append(kw)
+        return True, True, 0.12
+
+    manager.provider.occurrence_value = value
+    assert manager.get_value("no-date.mp3", "Test species") == 0.12
+    assert calls[0]["week_num"] is None
+
+
+def test_no_species_or_site_coverage_is_neutral():
+    manager = _occurrence_manager_for_region("XX-FULL")
+    manager.file_info = {"unknown.wav": (None, None)}
+    assert manager.get_value("unknown.wav", "Test species") == 1
+    manager.class_name_set = set()
+    assert manager.get_value("known.wav", "Test species") == 1
+
+
+def test_out_of_range_dates_cannot_index_occurrence_weeks():
+    for date in ("2025-13-01", "2025-00-20", "2025-02-00", "2025-04-32"):
+        assert OccurrenceManager._get_week_num_from_date_str(date) is None
