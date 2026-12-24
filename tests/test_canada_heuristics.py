@@ -101,3 +101,51 @@ def test_bairds_sparrow_spares_sustained_pipit_runs():
     result = mgr.adjusted_scores("test", raw, 0)
     np.testing.assert_array_equal(result[:3, 1], 0.75 * 0.75)
     np.testing.assert_array_equal(result[4:, 1], 0.75)
+
+
+def test_boost_stays_within_fifteen_seconds_of_original_confirmation():
+    mgr = manager("AMRO")
+    raw = np.full((200, 1), 0.45, dtype=np.float32)
+    raw[80:103] = 0.86
+    raw[103] = 0.85
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
+    raw[103] = 0.86
+    raw[60] = 0.35
+    expected = raw.copy()
+    expected[20:164] **= 0.4
+    expected[60] = 0.35
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), expected)
+
+
+def test_boost_exceptions_and_biological_classes():
+    mgr = manager(
+        "Noise",
+        "Speech",
+        "Insects",
+        "Other",
+        "VATH",
+        "WEFL",
+        "SPGR",
+        "Coyote",
+        "FROG-BULL",
+    )
+    raw = np.full((25, 9), 0.9)
+    raw[-1] = 0.45
+    result = mgr.adjusted_scores("test", raw, 0)
+    np.testing.assert_array_equal(
+        result[-1] > 0.7, [False, False, False, False, True, False, False, True, True]
+    )
+
+
+def test_adjustments_are_specific_to_validated_mode():
+    raw = np.full((30, 3), 0.88)
+    raw[-1] = [0.75, 0.75, 0.45]
+    for mode in ("bc", "bn", "he+bc", "he+bn", "bc+bn", "he+bc+bn"):
+        mgr = manager("WEWA", "DUNL", "AMRO", mode=mode)
+        np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
+    mgr = manager("WEWA", "DUNL", "GBHE")
+    raw = np.full((1, 3), 0.75)
+    np.testing.assert_allclose(
+        mgr.adjusted_scores("test", raw, 0),
+        [[0.75 ** (1.5 + 0.25**3), 0.75 ** (1 + 0.25**3), 0.75]],
+    )

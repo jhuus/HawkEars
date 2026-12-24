@@ -9,18 +9,21 @@ def hawkears_only(cfg):
 
 CONFIRMATION_FRAMES = 24
 CONFIRMATION_SCORE = 0.85
+BOOST_RADIUS_SECONDS = 15
 BOOST_ABOVE = 0.35
 BOOST_EXPONENT = 0.4
-BOOST_EXEMPT = frozenset(
-    {"ANHU", "BRSP", "BWHA", "HASP", "RTHU", "SPGR", "VATH", "WEFL"}
-)
+# The local boost recovers VATH intervals without adding unmarked
+# minutes in the replay. Leave the remaining exceptions in place.
+BACKGROUND_CLASSES = frozenset({"Insects", "Noise", "Other", "Speech"})
+BOOST_EXEMPT = frozenset({"ANHU", "BRSP", "BWHA", "HASP", "RTHU", "SPGR", "WEFL"})
 
+# Keep the small low-threshold corrections except GBHE, which cost an
+# annotated minute at 0.50 for only two unmarked minutes removed.
 PENALTY_BASE = {
     "AMDI": 1.0,
     "BLTU": 1.0,
     "DCCO": 1.0,
     "DUNL": 1.0,
-    "GBHE": 1.0,
     "LESA": 1.0,
     "RNPH": 1.0,
     "RTHU": 1.0,
