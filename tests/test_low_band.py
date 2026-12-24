@@ -15,9 +15,9 @@ from hawkears.heuristics.canada import low_band
         ([], [], True, []),
         (None, ["Ruffed Grouse", "SPGR"], True, []),
         (["RUGR"], [], False, []),
-        (["Ruffed Grouse"], [], True, [(1, 0)]),
-        (["SPGR"], [], True, [(0, 2)]),
-        (None, [], True, [(1, 0), (0, 2)]),
+        (["Ruffed Grouse"], [], True, [(1, 0, 0.80)]),
+        (["SPGR"], [], True, [(0, 2, 0.85)]),
+        (None, [], True, [(1, 0, 0.80), (0, 2, 0.85)]),
     ],
 )
 def test_low_band_selection(tmp_path, monkeypatch, include, exclude, enabled, expected):
@@ -57,7 +57,7 @@ def test_shared_audio_uses_low_band_checkpoint_settings():
     handler = low_band.LowBandHeuristics.__new__(low_band.LowBandHeuristics)
     handler.enabled = True
     handler.shared_audio = True
-    handler.class_indexes = [(0, 1)]
+    handler.class_indexes = [(0, 1, 0.80)]
     handler.cfg = HawkEarsBaseConfig()
     handler.cfg.audio.convert_to_db = True
     resolved = HawkEarsBaseConfig()
@@ -74,3 +74,23 @@ def test_shared_audio_uses_low_band_checkpoint_settings():
     handler("grouse.wav", frame_map, 0.0)
     np.testing.assert_allclose(frame_map, [[0.1, 0.95], [0.3, 0.8]])
     assert handler.cfg.audio.convert_to_db
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_low_band_floors_apply_before_merge_and_leave_evidence_intact(cached):
+    handler = low_band.LowBandHeuristics.__new__(low_band.LowBandHeuristics)
+    handler.class_indexes = [(1, 0, 0.80), (0, 1, 0.85)]
+    handler.cache_indexes = [1, 0]
+    main = np.array(
+        [[0.1, 0.2], [0.2, 0.3], [0.98, 0.2], [0.11, 0.12]], dtype=np.float32
+    )
+    auxiliary = np.array([[0.799, 0.849], [0.80, 0.85], [0.91, 0.95]], dtype=np.float32)
+    auxiliary.flags.writeable = False
+    coverage = np.ones_like(main, dtype=bool)
+    coverage[2, 1] = False
+    handler.apply(
+        main, auxiliary if cached else auxiliary[:, ::-1], coverage, cached=cached
+    )
+    np.testing.assert_allclose(
+        main, [[0.1, 0.2], [0.80, 0.85], [0.98, 0.2], [0.11, 0.12]]
+    )

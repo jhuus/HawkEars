@@ -15,13 +15,15 @@ from hawkears.core.config_loader import load_auxiliary_config, resolve_config_pa
 from hawkears.core.occurrence_manager import OccurrenceManager
 from hawkears.core.worker_models import Predictor
 
+from .rules import LOW_BAND_MINIMUM
+
 
 def selected_grouse(class_mgr: ClassManager):
     """Use embedded codes after resolving include, exclude and taxonomy settings."""
     return [
         info
         for info in class_mgr.included_classes()
-        if info.model_code in {"RUGR", "SPGR"}
+        if info.model_code in LOW_BAND_MINIMUM
     ]
 
 
@@ -76,7 +78,13 @@ class LowBandHeuristics:
             if low_band_info is None:
                 logging.error("%s missing from low-band model.", main_info.model_code)
                 continue
-            self.class_indexes.append((low_band_info.index, main_info.index))
+            self.class_indexes.append(
+                (
+                    low_band_info.index,
+                    main_info.index,
+                    LOW_BAND_MINIMUM[main_info.model_code],
+                )
+            )
 
         logging.debug(f"LowBandHeuristics::__init__ {self.class_indexes=}")
 
@@ -162,7 +170,7 @@ class LowBandHeuristics:
         # shape = (num_frames, num_classes) and occasionally the two maps
         # differ by one or two frames
         num_frames = min(frame_map.shape[0], low_band_frame_map.shape[0])
-        for from_idx, to_idx in self.class_indexes:
+        for from_idx, to_idx, minimum in self.class_indexes:
             if cached:
                 from_idx = self.cache_indexes.index(from_idx)
             assert (
@@ -170,11 +178,14 @@ class LowBandHeuristics:
             )
             low_band_scores = low_band_frame_map[:num_frames, from_idx]
             target_scores = frame_map[:num_frames, to_idx]
+            merge = low_band_scores >= minimum
+            if coverage is not None:
+                merge &= coverage[:num_frames, to_idx]
             np.maximum(
                 target_scores,
                 low_band_scores,
                 out=target_scores,
-                where=True if coverage is None else coverage[:num_frames, to_idx],
+                where=merge,
             )
 
     def _init_config(self, cfg: HawkEarsBaseConfig):

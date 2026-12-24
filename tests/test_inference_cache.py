@@ -132,8 +132,8 @@ def test_low_band_reuses_both_columns_and_respects_selection():
     manager.low_band = handler
     handler.enabled = False
     handler.cache_indexes = [1, 0]
-    handler.class_indexes = [(1, 0)]
-    handler.predict = Mock(return_value=np.array([[0.8, 0.9], [0.7, 0.6]]))
+    handler.class_indexes = [(1, 0, 0.80)]
+    handler.predict = Mock(return_value=np.array([[0.86, 0.9], [0.95, 0.6]]))
     data = FrameData(
         np.zeros((2, 2)), 0.2, coverage=np.array([[True, True], [True, False]])
     )
@@ -142,13 +142,13 @@ def test_low_band_reuses_both_columns_and_respects_selection():
     assert manager.populate_low_band(data, "test.wav", 0, None, False)
     output = manager.process_cached("test.wav", data, 0)
     assert not data.scores.any()
-    np.testing.assert_array_equal(output, [[0.9, 0], [0.6, 0]])
+    np.testing.assert_array_equal(output, [[0.9, 0], [0, 0]])
     data.scores.fill(0)
-    handler.class_indexes = [(0, 1)]
+    handler.class_indexes = [(0, 1, 0.85)]
     assert not manager.populate_low_band(data, "test.wav", 0, None, False)
     output = manager.process_cached("test.wav", data, 0)
     assert not data.scores.any()
-    np.testing.assert_array_equal(output, [[0, 0.8], [0, 0]])
+    np.testing.assert_array_equal(output, [[0, 0.86], [0, 0]])
     handler.predict.assert_called_once()
 
 

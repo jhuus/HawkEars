@@ -119,3 +119,6 @@ WTSP_MIN_OVERLAP = 0.50
 WTSP_INDEPENDENT_SECONDS = 6
 PEEPER_RADIUS_SECONDS = 15
 PEEPER_MIN_SECONDS = 5
+
+# Applied to the auxiliary model only, at merge time. Cache unfiltered scores.
+LOW_BAND_MINIMUM = {"RUGR": 0.80, "SPGR": 0.85}
