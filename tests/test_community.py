@@ -121,3 +121,73 @@ def test_partial_minutes_and_boundary_spanning_events():
     assert mgr.adjusted_scores("x", raw, 0)[290, 1] < 0.7
     raw[240:, 0] = 0
     np.testing.assert_array_equal(mgr.adjusted_scores("x", raw, 0), raw)
+
+
+SAPS = ("EABL", "INBU", "YBSA", "RNSA", "RBSA", "WISA", "WETA")
+
+
+def sapsuckers():
+    raw = np.zeros((100, len(SAPS)), dtype=np.float32)
+    raw[[0, 12], 0] = 0.95
+    raw[[24, 36], 1] = 0.94
+    raw[56:60, 2:5] = [0.96, 0.94, 0.93]
+    return raw
+
+
+def test_sapsucker_duplicate_and_separate_call():
+    mgr = manager(SAPS, date="0601")
+    raw = sapsuckers()
+    raw[90:92, 3] = 0.99
+    raw.flags.writeable = False
+    expected = raw.copy()
+    expected[56:60, 3:5] = 0
+    np.testing.assert_array_equal(mgr.adjusted_scores("x", raw, 0), expected)
+    np.testing.assert_array_equal(
+        mgr.process_cached("x", FrameData(raw, 25), 0), expected
+    )
+    assert raw[56, 3] > 0.9
+
+
+@pytest.mark.parametrize("case", ["one", "dependent", "contrary", "excluded", "region"])
+def test_unresolved_sapsuckers(case):
+    raw = sapsuckers()
+    if case == "one":
+        raw[36, 1] = 0.89
+    if case == "dependent":
+        raw[[24, 36], 5] = 0.6
+    if case == "contrary":
+        raw[[0, 12], 6] = 0.98
+    mgr = manager(
+        SAPS,
+        include=["RNSA", "RBSA"] if case == "excluded" else None,
+        context=(True, 22) if case == "region" else None,
+    )
+    np.testing.assert_array_equal(mgr.adjusted_scores("x", raw, 0), raw)
+
+
+def test_overlap_and_score_guards():
+    mgr = manager(SAPS)
+    raw = sapsuckers()
+    raw[56, 2] = 0.4
+    raw[56, 4] = 0.86
+    result = mgr.adjusted_scores("x", raw, 0)
+    assert not result[56:60, 4].any()
+    np.testing.assert_array_equal(result[:, 3], raw[:, 3])
+    raw[57, 2] = 0.4
+    np.testing.assert_array_equal(mgr.adjusted_scores("x", raw, 0), raw)
+    raw[56:60, 2] = 0.75
+    np.testing.assert_array_equal(mgr.adjusted_scores("x", raw, 0), raw)
+    raw[56:60, 2] = 0.88
+    mgr.cfg.infer.min_score = 0.9
+    np.testing.assert_array_equal(mgr.adjusted_scores("x", raw, 0), raw)
+
+
+def test_review_alternative_never_promotes_a_score(caplog):
+    mgr = manager(SAPS)
+    raw = sapsuckers()
+    raw[56:60, 2:5] = [0.68, 0.74, 0]
+    with caplog.at_level("DEBUG"):
+        result = mgr.adjusted_scores("x", raw, 0)
+    assert "review only RNSA" in caplog.text
+    np.testing.assert_array_equal(result[:, 2], raw[:, 2])
+    assert (result <= raw).all()

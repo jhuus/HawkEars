@@ -132,3 +132,16 @@ COMPANION_BLOCKS = 2
 # Without a month to protect seasonal visitors, require stronger disagreement.
 UNDATED_LIMIT = -2.0
 SINGLE_COMPANION_LIMIT = -2.5
+
+# Compare alternatives jointly. Towhees and wrens added no further
+# corrections after the minute-level community check in the replay.
+SOUNDALIKE_GROUPS = (
+    ("YBSA", "RNSA", "RBSA"),
+    ("BCCH", "CBCH", "MOCH"),
+    ("CAFI", "PUFI"),
+    ("CAVI", "BHVI"),
+    ("SCTA", "WETA"),
+    ("MOWA", "MGWA"),
+)
+DUPLICATE_OVERLAP = 0.75
+DUPLICATE_MAX_GAP = 0.15

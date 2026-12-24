@@ -13,6 +13,7 @@ from hawkears.core.package_regions import default_package_region, package_resour
 from hawkears.core.recording_date import extract_recording_date
 
 from . import rules
+from .resolution import SoundAlikeResolver
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ def recording_month(value, path):
 class Evidence:
     peaks: np.ndarray  # raw three-second peaks, in model order
     month: int
+    groups: tuple
 
 
 class CommunityHeuristics:
@@ -93,6 +95,9 @@ class CommunityHeuristics:
         self.selected = (
             np.array([i.include for i in classes.all_classes()], dtype=bool)
             & self.birds
+        )
+        self.resolver = SoundAlikeResolver(
+            self.codes, self.selected, self.lookup, self.tables
         )
         self.enabled = bool(self.selected.any() and self.birds.sum() > 1)
 
@@ -116,7 +121,7 @@ class CommunityHeuristics:
         if stop != len(raw):
             peaks = np.vstack((peaks, raw[stop:].max(axis=0)))
         peaks.flags.writeable = False
-        return Evidence(peaks, month)
+        return Evidence(peaks, month, self.resolver.observe(peaks, raw))
 
     def apply(self, path, scores, evidence):
         if evidence is None:
@@ -175,6 +180,15 @@ class CommunityHeuristics:
                         evidence.month,
                         [self.codes[k] for k in companions],
                     )
+
+        self.resolver.apply(
+            path,
+            scores,
+            evidence.peaks,
+            evidence.groups,
+            evidence.month,
+            self.cfg.infer.min_score,
+        )
 
     def implausible(self, companions, target, month):
         rows = self.lookup[companions]
