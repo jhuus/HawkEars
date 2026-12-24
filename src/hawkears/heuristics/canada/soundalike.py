@@ -12,6 +12,7 @@ from britekit import Audio
 from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.occurrence_manager import OccurrenceManager
+from hawkears.heuristics.canada.weak_detections import WeakDetectionHeuristics
 
 
 class SoundAlikeHeuristics:
@@ -30,6 +31,7 @@ class SoundAlikeHeuristics:
         self.cfg = cfg
         self.class_mgr = class_mgr
         self.occur_mgr = occur_mgr
+        self.weak_detections = WeakDetectionHeuristics(cfg, class_mgr)
 
         # Location-independent cases
         self.min_score = 0.5  # compare frames with scores >= this
@@ -165,6 +167,7 @@ class SoundAlikeHeuristics:
         coverage: np.ndarray | None = None,
     ):
         if frame_map is not None:
+            self.weak_detections(frame_map)
             self._process_location_independent(frame_map)
             self._process_location_dependent(frame_map, recording_path, coverage)
 

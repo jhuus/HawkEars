@@ -8,6 +8,9 @@ from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.occurrence_manager import OccurrenceManager
 
+CONFIRMATION_FRAMES = 24
+CONFIRMATION_SCORE = 0.85
+
 
 class BoostScoreHeuristics:
     """
@@ -24,8 +27,8 @@ class BoostScoreHeuristics:
     ):
         # Consider a class confirmed if min_frames > min_score.
         # Should review min_score after final ensemble calibration.
-        self.min_frames = 24
-        self.min_score = 0.85
+        self.min_frames = CONFIRMATION_FRAMES
+        self.min_score = CONFIRMATION_SCORE
 
         # Only boost scores that are higher than boost_above.
         # Boost them by raising to exponent.
