@@ -96,6 +96,89 @@ def test_peepers_require_five_seconds_of_local_evidence():
     )
 
 
+@pytest.mark.parametrize(
+    "gap,protected", [(7, False), (8, True), (120, True), (121, False)]
+)
+def test_repeated_thrush_phrases_stand_out_over_peepers(gap, protected):
+    mgr = manager("SWTH", "FROG-PEEP", include=["SWTH"])
+    raw = np.tile([0.0, 0.8], (170, 1))
+    raw[:2] = raw[gap : gap + 2] = [0.70, 0.49]
+    # A single clear frame and a phrase overlapping peepers remain suppressed.
+    raw[145] = [0.85, 0.1]
+    raw[155:158] = [0.9, 0.50]
+    result = mgr.adjusted_scores("test", raw, 0)
+    expected = raw.copy()
+    expected[145:, 0] = 0
+    if not protected:
+        expected[:, 0] = 0
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_hawk_needs_sustained_support_and_continuous_time_clear_of_sparrow():
+    mgr = manager("BWHA", "WTSP")
+    raw = np.zeros((40, 2))
+    # The first hawk call briefly dips below 0.50. WTSP overlaps its start
+    # and the radius would otherwise suppress even the end of the call.
+    raw[:8, 0] = [0.61, 0.71, 0.70, 0.56, 0.45, 0.69, 0.67, 0.55]
+    raw[:4, 1] = 0.6
+    raw[15:22, 0] = 0.8  # Under two seconds.
+    raw[15:18, 1] = 0.6
+    raw[30:38, 0] = 0.8  # Four quiet frames, but split into two pairs.
+    raw[[30, 31, 34, 35], 1] = 0.6
+    expected = raw.copy()
+    expected[15:, 0] = 0
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), expected)
+
+
+@pytest.mark.parametrize("mode", HE_MODES + EXTERNAL_MODES)
+def test_marsh_discounts_use_unselected_competitors_and_preserve_cache(mode):
+    mgr = manager(
+        "VIRA", "RWBL", "AMBI", "FROG-PEEP", include=["VIRA", "AMBI"], mode=mode
+    )
+    raw = np.zeros((40, 4), dtype=np.float32)
+    raw[3:8, 0] = [0.5, 0.6, 0.7, 0.6, 0.5]
+    raw[4, 1] = 0.75
+    raw[8, 2] = 0.8
+    raw[20, 3] = 0.7  # Exactly three seconds later.
+    raw[30] = [0.9, 0.9, 0.9, 0.9]
+    raw.flags.writeable = False
+    expected = raw.copy()
+    if mode in HE_MODES:
+        expected[3:8, 0] *= 0.75
+        expected[8, 2] *= 0.70
+    np.testing.assert_allclose(mgr.adjusted_scores("test", raw, 0), expected)
+    np.testing.assert_allclose(
+        mgr.process_cached("test", FrameData(raw, 10), 0), expected
+    )
+
+
+def test_rail_spares_clipped_calls_and_requires_blackbird_during_the_run():
+    mgr = manager("VIRA", "RWBL")
+    raw = np.zeros((32, 2))
+    raw[[0, 31]] = [0.8, 0.95]
+    raw[4] = [0.759, 0.701]  # Peterson Pink-1, insufficient blackbird support.
+    raw[8] = [0.718, 0.931]  # Peterson Pink-2.
+    raw[12, 0] = 0.8
+    raw[13, 1] = 0.95
+    raw[16:22] = [0.8, 0.8]
+    raw[25] = [0.69, 0.85]
+    expected = raw.copy()
+    expected[8, 0] *= 0.75
+    np.testing.assert_allclose(mgr.adjusted_scores("test", raw, 0), expected)
+
+
+def test_bittern_discount_requires_nearby_peepers_and_a_short_moderate_call():
+    mgr = manager("AMBI", "FROG-PEEP")
+    raw = np.zeros((60, 2))
+    raw[0, 0] = raw[25, 0] = 0.80
+    raw[12, 1] = 0.70  # In range of the first call only.
+    raw[40:46] = [0.8, 0.9]
+    raw[59] = [0.8, 0.69]
+    expected = raw.copy()
+    expected[0, 0] *= 0.70
+    np.testing.assert_allclose(mgr.adjusted_scores("test", raw, 0), expected)
+
+
 def test_external_modes_bypass_hawkears_acoustic_rules():
     for mode in EXTERNAL_MODES:
         mgr = manager("WTSP", "HASP", "VATH", "BWHA", "SWTH", "FROG-PEEP", mode=mode)

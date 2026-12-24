@@ -9,6 +9,13 @@ from hawkears.core.config import HawkEarsBaseConfig
 from . import rules
 
 
+def _runs(mask, min_frames=1):
+    """Half-open intervals of consecutive true frames, including either edge."""
+    edges = np.flatnonzero(np.diff(mask, prepend=False, append=False))
+    runs = edges.reshape(-1, 2)
+    return runs[runs[:, 1] - runs[:, 0] >= min_frames]
+
+
 class SoundAlikeHeuristics:
     """
     Handler for groups of species that sound alike.
@@ -34,9 +41,15 @@ class SoundAlikeHeuristics:
         for code, (index, source) in self.targets.items():
             scores = frame_map[:, index]
             peak = scores.max()
+            other = frame_map[:, source]
+            if code in ("VIRA", "AMBI"):
+                # Judge each call separately, even in a recording containing
+                # a high-confidence detection of the same species elsewhere.
+                if peak >= rules.WEAK_ACTIVE:
+                    self._marsh_calls(code, scores, other)
+                continue
             if peak < max(self.cfg.infer.min_score, rules.ACOUSTIC_FLOOR):
                 continue
-            other = frame_map[:, source]
             if code == "SWTH":
                 self._peepers(scores, other)
                 continue
@@ -62,6 +75,15 @@ class SoundAlikeHeuristics:
                 covered &= (near >= rules.STRONG) & (
                     near >= scores + rules.DOMINANCE_MARGIN
                 )
+            elif code == "BWHA":
+                # A sparrow near one end can cover the whole hawk call after
+                # dilation. Look for a quiet stretch in the original WTSP scores.
+                for start, end in _runs(
+                    scores >= rules.BWHA_SUPPORT, rules.BWHA_MIN_SECONDS * self.fps
+                ):
+                    quiet = other[start:end] < rules.ACOUSTIC_FLOOR
+                    if len(_runs(quiet, rules.BWHA_CLEAR_SECONDS * self.fps)):
+                        covered[start:end] = False
             scores[covered] = 0
 
     def _peepers(self, scores, other):
@@ -74,4 +96,45 @@ class SoundAlikeHeuristics:
         # Swainson's Thrush frame. The required duration can be intermittent.
         counts = np.convolve(high, np.ones(2 * radius + 1), mode="full")
         nearby = counts[radius : radius + len(scores)] >= minimum
+        # A chorus can continue between genuine thrush calls. Protect only
+        # repeated phrases that stand out while the peeper score is low.
+        runs = _runs(
+            (scores >= rules.WEAK_ACTIVE) & ~high, rules.SWTH_MIN_SECONDS * self.fps
+        )
+        if len(runs) >= 2:
+            starts = runs[:, 0]
+            lo, hi = rules.SWTH_REPEAT_SECONDS
+
+            def has_partner(first, last):
+                # Search sorted starts in both directions, without comparing
+                # every pair of calls in a long recording.
+                return np.searchsorted(
+                    starts, starts + first * self.fps
+                ) < np.searchsorted(starts, starts + last * self.fps, side="right")
+
+            repeated = has_partner(lo, hi) | has_partner(-hi, -lo)
+            for start, end in runs[repeated]:
+                nearby[start:end] = False
         scores[nearby & (scores >= rules.ACOUSTIC_FLOOR)] = 0
+
+    def _marsh_calls(self, code, scores, other):
+        """Discount brief, moderate runs only where the competing sound occurs."""
+        rail = code == "VIRA"
+        minimum = rules.VIRA_RWBL_MIN if rail else rules.AMBI_PEEPER_MIN
+        if other.max() < minimum:
+            return
+        # Blackbird pink notes must overlap the rail. For bitterns, look for
+        # a nearby peeper chorus even if the frog score dips during the call.
+        radius = 0 if rail else round(rules.AMBI_PEEPER_RADIUS_SECONDS * self.fps)
+        discount = rules.WEAK_DISCOUNT if rail else rules.AMBI_DISCOUNT
+        for start, end in _runs(scores >= rules.ACOUSTIC_FLOOR):
+            if end - start >= rules.MARSH_SHORT_SECONDS * self.fps:
+                continue
+            # A rail phrase cut off by the recording may only appear short.
+            if rail and (start == 0 or end == len(scores)):
+                continue
+            call = scores[start:end]
+            if not rules.WEAK_ACTIVE <= call.max() < rules.STRONG:
+                continue
+            if other[max(0, start - radius) : end + radius].max() >= minimum:
+                call *= discount

@@ -118,13 +118,33 @@ PROTECTED_RUN_SECONDS = {("BAIS", "SPPI"): 1.0}
 # ACOUSTIC_PAIRS maps the ID being checked to the competing sound.
 # This direction is the reverse of CONFUSIONS. Each target has its own
 # timing test in soundalike.py.
-ACOUSTIC_PAIRS = {"BWHA": "WTSP", "VATH": "WTSP", "SWTH": "FROG-PEEP"}
+ACOUSTIC_PAIRS = {
+    "BWHA": "WTSP",
+    "VATH": "WTSP",
+    "SWTH": "FROG-PEEP",
+    "VIRA": "RWBL",
+    "AMBI": "FROG-PEEP",
+}
 ACOUSTIC_FLOOR = 0.50
 WTSP_RADIUS_SECONDS = 1.25
 WTSP_MIN_OVERLAP = 0.50
 WTSP_INDEPENDENT_SECONDS = 6
 PEEPER_RADIUS_SECONDS = 15
 PEEPER_MIN_SECONDS = 5
+
+# Exceptions for sustained hawk calls and repeated thrush calls.
+BWHA_SUPPORT = 0.45
+BWHA_MIN_SECONDS = 2
+BWHA_CLEAR_SECONDS = 1
+SWTH_MIN_SECONDS = 0.5
+SWTH_REPEAT_SECONDS = (2, 30)  # inclusive, measured between call starts
+
+# A short, moderate call needs independent evidence of its competitor.
+MARSH_SHORT_SECONDS = 1.5
+VIRA_RWBL_MIN = 0.75
+AMBI_PEEPER_MIN = 0.70
+AMBI_PEEPER_RADIUS_SECONDS = 3
+AMBI_DISCOUNT = 0.70
 
 # Applied to the auxiliary model only, at merge time. Cache unfiltered scores.
 LOW_BAND_MINIMUM = {"RUGR": 0.80, "SPGR": 0.85}
