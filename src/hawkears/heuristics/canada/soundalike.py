@@ -2,17 +2,16 @@
 
 import logging
 from types import SimpleNamespace as SN
-from typing import Optional
 
 import numpy as np
+from britekit import Audio
 from scipy.ndimage import maximum_filter1d
 
-from britekit import Audio
-
-from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager
+from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.occurrence_manager import OccurrenceManager
-from hawkears.heuristics.canada.weak_detections import WeakDetectionHeuristics
+
+from .rules import LOCATION_PAIRS
 
 
 class SoundAlikeHeuristics:
@@ -31,7 +30,6 @@ class SoundAlikeHeuristics:
         self.cfg = cfg
         self.class_mgr = class_mgr
         self.occur_mgr = occur_mgr
-        self.weak_detections = WeakDetectionHeuristics(cfg, class_mgr)
 
         # Location-independent cases
         self.min_score = 0.5  # compare frames with scores >= this
@@ -94,60 +92,8 @@ class SoundAlikeHeuristics:
         self.max_rare = 0.001  # main species occurrence < this?
         self.min_common = 0.01  # soundalike species occurrence > this?
         self.with_location = {
-            "ATPU": [SN(soundalike="TUPU", enabled=True)],
-            "BAGO": [SN(soundalike="COGO", enabled=True)],
-            "BCCH": [SN(soundalike="BOCH", enabled=True)],
-            "BHVI": [SN(soundalike="CAVI", enabled=True)],
-            "BITH": [
-                SN(soundalike="GCTH", enabled=True),
-                SN(soundalike="SWTH", enabled=True),
-            ],
-            "BOOW": [SN(soundalike="WISN", enabled=True)],
-            "CAGU": [SN(soundalike="RBGU", enabled=True)],
-            "CAJA": [SN(soundalike="BLJA", enabled=True)],
-            "CAVI": [SN(soundalike="BHVI", enabled=True)],
-            "CBCH": [SN(soundalike="BCCH", enabled=True)],
-            "COGO": [SN(soundalike="BAGO", enabled=True)],
-            "EATO": [SN(soundalike="SPTO", enabled=True)],
-            "GCTH": [SN(soundalike="BITH", enabled=True)],
-            "HUGO": [SN(soundalike="MAGO", enabled=True)],
-            "INBU": [SN(soundalike="LAZB", enabled=True)],
-            "LAZB": [SN(soundalike="INBU", enabled=True)],
-            "LOSH": [SN(soundalike="NSHR", enabled=True)],
-            "MAGO": [SN(soundalike="HUGO", enabled=True)],
-            "MOBL": [SN(soundalike="NOCA", enabled=True)],
-            "MOCH": [SN(soundalike="BCCH", enabled=True)],
-            "NOCA": [SN(soundalike="MOBL", enabled=True)],
-            "NOPO": [SN(soundalike="CORA", enabled=True)],
-            "NSHR": [SN(soundalike="LOSH", enabled=True)],
-            "PAWR": [SN(soundalike="WIWR", enabled=True)],
-            "PHVI": [SN(soundalike="REVI", enabled=True)],
-            "PIGU": [SN(soundalike="CEDW", enabled=True)],
-            "PIWA": [
-                SN(soundalike="DEJU", enabled=True),
-                SN(soundalike="OCWA", enabled=True),
-            ],
-            "RBGU": [SN(soundalike="CAGU", enabled=True)],
-            "RBSA": [
-                SN(soundalike="RNSA", enabled=True),
-                SN(soundalike="YBSA", enabled=True),
-            ],
-            "RNSA": [
-                SN(soundalike="RBSA", enabled=True),
-                SN(soundalike="YBSA", enabled=True),
-            ],
-            "SCTA": [SN(soundalike="WETA", enabled=True)],
-            "SPTO": [SN(soundalike="EATO", enabled=True)],
-            "TUPU": [SN(soundalike="ATPU", enabled=True)],
-            "VASW": [SN(soundalike="AMRE", enabled=True)],
-            "WETA": [SN(soundalike="SCTA", enabled=True)],
-            "WEWA": [SN(soundalike="CHSP", enabled=True)],
-            "WIWR": [SN(soundalike="PAWR", enabled=True)],
-            "YBSA": [
-                SN(soundalike="RBSA", enabled=True),
-                SN(soundalike="RNSA", enabled=True),
-            ],
-            "YTWA": [SN(soundalike="SWSP", enabled=True)],
+            code: [SN(soundalike=other, enabled=True) for other in others]
+            for code, others in LOCATION_PAIRS.items()
         }
 
         for code, defns in self.no_location.items():
@@ -157,19 +103,6 @@ class SoundAlikeHeuristics:
         for code, defns in self.with_location.items():
             for defn in defns:
                 self._check_definition(code, defn)
-
-    def __call__(
-        self,
-        recording_path: str,
-        frame_map: Optional[np.ndarray],
-        start_seconds: float,
-        *,
-        coverage: np.ndarray | None = None,
-    ):
-        if frame_map is not None:
-            self.weak_detections(frame_map)
-            self._process_location_independent(frame_map)
-            self._process_location_dependent(frame_map, recording_path, coverage)
 
     def _check_definition(self, code, defn):
         info = self.class_mgr.class_info_by_code(code)
@@ -186,7 +119,7 @@ class SoundAlikeHeuristics:
             )
             defn.enabled = False
 
-    def _process_location_independent(self, frame_map):
+    def acoustic(self, frame_map):
         """
         Handle cases where one species is frequently mistaken for another, without location/date processing.
         For example, a fragment of a White-throated Sparrow song is sometimes mistaken for a Broad-winged Hawk.
@@ -274,7 +207,7 @@ class SoundAlikeHeuristics:
                     if covered.sum() > 0:
                         frame_map[covered, class_idx] = 0.0
 
-    def _process_location_dependent(self, frame_map, recording_path, coverage=None):
+    def geographic(self, frame_map, recording_path, coverage=None):
         """
         Handle cases where one species is frequently mistaken for another, using location/date processing.
         This handles cases where a relatively common species is sometimes misidentified as a rare one.
@@ -297,7 +230,7 @@ class SoundAlikeHeuristics:
             if not info.include:
                 continue  # omitted from output anyway
 
-            value = self.occur_mgr.get_value(recording_path, info.name)
+            value = self.occur_mgr.get_value(recording_path, info.model_name)
             if value >= self.max_rare:
                 continue  # code species is not rare here, skip
 
@@ -305,6 +238,8 @@ class SoundAlikeHeuristics:
             candidates = []
             for defn in enabled_defns:
                 other_info = self.class_mgr.class_info_by_code(defn.soundalike)
+                if not other_info.include:
+                    continue
                 if (
                     coverage is not None
                     and not (
@@ -312,7 +247,9 @@ class SoundAlikeHeuristics:
                     ).any()
                 ):
                     continue
-                other_value = self.occur_mgr.get_value(recording_path, other_info.name)
+                other_value = self.occur_mgr.get_value(
+                    recording_path, other_info.model_name
+                )
                 if other_value > self.min_common:
                     candidates.append((other_info, other_value))
 

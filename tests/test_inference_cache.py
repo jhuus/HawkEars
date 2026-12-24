@@ -140,13 +140,15 @@ def test_low_band_reuses_both_columns_and_respects_selection():
     assert not manager.populate_low_band(data, "test.wav", 0, None, False)
     handler.enabled = True
     assert manager.populate_low_band(data, "test.wav", 0, None, False)
-    manager.process_cached("test.wav", data, 0)
-    np.testing.assert_array_equal(data.scores, [[0.9, 0], [0.6, 0]])
+    output = manager.process_cached("test.wav", data, 0)
+    assert not data.scores.any()
+    np.testing.assert_array_equal(output, [[0.9, 0], [0.6, 0]])
     data.scores.fill(0)
     handler.class_indexes = [(0, 1)]
     assert not manager.populate_low_band(data, "test.wav", 0, None, False)
-    manager.process_cached("test.wav", data, 0)
-    np.testing.assert_array_equal(data.scores, [[0, 0.8], [0, 0]])
+    output = manager.process_cached("test.wav", data, 0)
+    assert not data.scores.any()
+    np.testing.assert_array_equal(output, [[0, 0.8], [0, 0]])
     handler.predict.assert_called_once()
 
 

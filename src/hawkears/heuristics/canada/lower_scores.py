@@ -3,12 +3,13 @@
 from typing import Optional
 
 import numpy as np
-
 from britekit import Audio
 
-from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager
+from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.occurrence_manager import OccurrenceManager
+
+from .rules import PENALTY_BASE
 
 
 class LowerScoreHeuristics:
@@ -28,33 +29,17 @@ class LowerScoreHeuristics:
         self.class_mgr = class_mgr
         self.occur_mgr = occur_mgr
 
-        # For each species code, give the base value, where higher values
-        # reduce scores more aggressively.
-        code_dict = {
-            "AMDI": 1.0,
-            "BLTU": 1.0,
-            "DCCO": 1.0,
-            "DUNL": 1.0,
-            "GBHE": 1.0,
-            "LESA": 1.0,
-            "RNPH": 1.0,
-            "RTHU": 1.0,
-            "RUHU": 1.0,
-            "TBLO": 1.0,
-            "WEWA": 1.5,
-        }
-
         self.class_indexes = []
         self.class_codes = []  # useful for debugging
         self.base_values = []
-        for code in code_dict:
+        for code, base in PENALTY_BASE.items():
             info = self.class_mgr.class_info_by_code(code)
             if info is None or not info.include:
                 continue  # omitted from output anyway
 
             self.class_indexes.append(info.index)
             self.class_codes.append(code)
-            self.base_values.append(code_dict[code])
+            self.base_values.append(base)
 
     def __call__(
         self,

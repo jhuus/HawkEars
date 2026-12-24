@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 from typing import Optional
 
-from britekit import Audio
 import numpy as np
+from britekit import Audio
 
-from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager
+from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.occurrence_manager import OccurrenceManager
 
-CONFIRMATION_FRAMES = 24
-CONFIRMATION_SCORE = 0.85
+from . import rules
 
 
 class BoostScoreHeuristics:
@@ -25,38 +24,12 @@ class BoostScoreHeuristics:
         audio: Audio | None,
         device: str,
     ):
-        # Consider a class confirmed if min_frames > min_score.
-        # Should review min_score after final ensemble calibration.
-        self.min_frames = CONFIRMATION_FRAMES
-        self.min_score = CONFIRMATION_SCORE
-
-        # Only boost scores that are higher than boost_above.
-        # Boost them by raising to exponent.
-        # Smaller exponents boost more, and lowering exponent
-        # below .4 scores better in tests, but seems risky.
-        self.boost_above = 0.35
-        self.exponent = 0.4
-
-        # Don't boost these classes (common false positives)
-        skip_set = set(
-            [
-                "ANHU",
-                "BRSP",
-                "BWHA",
-                "HASP",
-                "RTHU",
-                "SPGR",
-                "VATH",
-                "WEFL",
-            ]
-        )
-
         self.class_indexes = []
         self.class_codes = []  # handy for debugging
         for info in class_mgr.included_classes():
-            if info.include and info.code not in skip_set:
+            if info.include and info.model_code not in rules.BOOST_EXEMPT:
                 self.class_indexes.append(info.index)
-                self.class_codes.append(info.code)
+                self.class_codes.append(info.model_code)
 
     def __call__(
         self,
@@ -67,9 +40,9 @@ class BoostScoreHeuristics:
         if frame_map is None:
             return
 
-        for i, index in enumerate(self.class_indexes):
+        for index in self.class_indexes:
             scores = frame_map[:, index]
-            hi_mask = scores > self.min_score
-            if hi_mask.sum() >= self.min_frames:
-                boost_mask = scores > self.boost_above
-                scores[boost_mask] **= self.exponent
+            hi_mask = scores > rules.CONFIRMATION_SCORE
+            if hi_mask.sum() >= rules.CONFIRMATION_FRAMES:
+                boost_mask = scores > rules.BOOST_ABOVE
+                scores[boost_mask] **= rules.BOOST_EXPONENT

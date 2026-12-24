@@ -647,7 +647,7 @@ class Analyzer:
                         ),
                         "hawkears" in self.model_families,
                     )
-                # All subsequent heuristics and filters mutate scores in place.
+                # Persist calibrated evidence before applying any reporting policy.
                 if cache_miss or added_low_band:
                     cache.save(recording, data)
 
@@ -687,15 +687,11 @@ class Analyzer:
             if heuristics_manager is not None and len(frame_map):
                 try:
                     if cached_heuristics:
-                        heuristics_manager.process_cached(
+                        frame_map = heuristics_manager.process_cached(
                             recording_path, data, start_seconds
                         )
-                    elif available is None:
-                        heuristics_manager.process_recording(
-                            recording_path, frame_map, start_seconds
-                        )
                     else:
-                        heuristics_manager.process_recording_with_coverage(
+                        frame_map = heuristics_manager.adjusted_scores(
                             recording_path, frame_map, start_seconds, available
                         )
                 finally:

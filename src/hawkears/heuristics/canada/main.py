@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 
+import logging
+from contextlib import contextmanager
+from typing import Optional
+
+import numpy as np
 from britekit import Audio
 from britekit.core.util import get_device
 
@@ -12,8 +17,9 @@ from hawkears.heuristics.canada.low_band import LowBandHeuristics
 from hawkears.heuristics.canada.lower_scores import LowerScoreHeuristics
 from hawkears.heuristics.canada.soundalike import SoundAlikeHeuristics
 
-from typing import Optional
-import numpy as np
+from .weak_detections import WeakDetectionHeuristics
+
+logger = logging.getLogger(__name__)
 
 
 class CanadaHeuristicsManager(HeuristicsManager):
@@ -30,12 +36,14 @@ class CanadaHeuristicsManager(HeuristicsManager):
     ):
         super().__init__()
         self.cfg = cfg
+        self.occur_mgr = occur_mgr
         self.class_mgr = class_mgr
         self.device = get_device()
 
         self.low_band = LowBandHeuristics(
             cfg, class_mgr, occur_mgr, audio, self.device, defer_predictor=cache
         )
+        self.weak = WeakDetectionHeuristics(cfg, class_mgr)
         self.soundalike = SoundAlikeHeuristics(
             cfg, class_mgr, occur_mgr, audio, self.device
         )
@@ -63,7 +71,11 @@ class CanadaHeuristicsManager(HeuristicsManager):
             return
 
         # The sequence matters: add low-band evidence before checking soundalikes.
-        self.low_band(recording_path, frame_map, start_seconds, coverage=coverage)
+        if self.low_band.enabled:
+            with self._trace("low-band", recording_path, frame_map):
+                self.low_band(
+                    recording_path, frame_map, start_seconds, coverage=coverage
+                )
         self.process_remaining(recording_path, frame_map, start_seconds, coverage)
 
     def populate_low_band(
@@ -83,13 +95,49 @@ class CanadaHeuristicsManager(HeuristicsManager):
         return data.low_band is not None
 
     def process_cached(self, recording_path, data, start_seconds):
+        """Return adjusted scores without overwriting either cache array."""
+        scores = data.scores.copy()
+        if not len(scores):
+            return scores
         if self.low_band.enabled and data.low_band is not None:
-            self.low_band.apply(data.scores, data.low_band, data.coverage, cached=True)
-        self.process_remaining(
-            recording_path, data.scores, start_seconds, data.coverage
-        )
+            with self._trace("low-band", recording_path, scores):
+                self.low_band.apply(scores, data.low_band, data.coverage, cached=True)
+        self.process_remaining(recording_path, scores, start_seconds, data.coverage)
+        return scores
 
     def process_remaining(self, recording_path, frame_map, start_seconds, coverage):
-        self.soundalike(recording_path, frame_map, start_seconds, coverage=coverage)
-        self.boost(recording_path, frame_map, start_seconds)
-        self.lower(recording_path, frame_map, start_seconds)
+        with self._trace("weak", recording_path, frame_map):
+            self.weak(frame_map)
+        with self._trace("soundalike", recording_path, frame_map):
+            self.soundalike.acoustic(frame_map)
+        if self.occur_mgr is not None:
+            with self._trace("geographic", recording_path, frame_map):
+                self.soundalike.geographic(frame_map, recording_path, coverage)
+        with self._trace("boost", recording_path, frame_map):
+            self.boost(recording_path, frame_map, start_seconds)
+        with self._trace("penalty", recording_path, frame_map):
+            self.lower(recording_path, frame_map, start_seconds)
+
+    @contextmanager
+    def _trace(self, stage, path, scores):
+        """Debug only. Report changed ranges as half-open frame intervals."""
+        if not logger.isEnabledFor(logging.DEBUG):
+            yield
+            return
+        before = scores.copy()
+        yield
+        changes = before != scores
+        for j in np.flatnonzero(changes.any(axis=0)):
+            code = self.class_mgr.class_info_by_index(j).model_code
+            edges = np.flatnonzero(np.diff(changes[:, j], prepend=False, append=False))
+            for start, end in edges.reshape(-1, 2):
+                logger.debug(
+                    "%s %s %s frames [%d,%d) peak %.4f -> %.4f",
+                    path,
+                    stage,
+                    code,
+                    start,
+                    end,
+                    before[start:end, j].max(),
+                    scores[start:end, j].max(),
+                )

@@ -216,8 +216,8 @@ def test_birdnet_overlap_under_infer_in_defaults_and_overrides(tmp_path):
 
 def test_soundalike_reassignment_requires_coverage_for_both_species():
     species = {
-        "ATPU": SimpleNamespace(name="Atlantic Puffin", index=0, include=True),
-        "TUPU": SimpleNamespace(name="Tufted Puffin", index=1, include=True),
+        "ATPU": SimpleNamespace(model_name="Atlantic Puffin", index=0, include=True),
+        "TUPU": SimpleNamespace(model_name="Tufted Puffin", index=1, include=True),
     }
     rule = SoundAlikeHeuristics.__new__(SoundAlikeHeuristics)
     rule.with_location = {"ATPU": [SimpleNamespace(soundalike="TUPU", enabled=True)]}
@@ -229,8 +229,6 @@ def test_soundalike_reassignment_requires_coverage_for_both_species():
     rule.min_common = 0.01
     scores = np.array([[0.8, 0], [0.7, 0.2]])
 
-    rule._process_location_dependent(
-        scores, "example.wav", np.array([[True, False], [True, True]])
-    )
+    rule.geographic(scores, "example.wav", np.array([[True, False], [True, True]]))
 
     np.testing.assert_array_equal(scores, [[0.8, 0], [0, 0.7]])

@@ -1,0 +1,108 @@
+"""Operating points for Canadian models. Keys are embedded model codes."""
+
+from hawkears.core.model_modes import parse_model_mode
+
+
+def hawkears_only(cfg):
+    return parse_model_mode(cfg.hawkears.model_mode) == ("hawkears",)
+
+
+CONFIRMATION_FRAMES = 24
+CONFIRMATION_SCORE = 0.85
+BOOST_ABOVE = 0.35
+BOOST_EXPONENT = 0.4
+BOOST_EXEMPT = frozenset(
+    {"ANHU", "BRSP", "BWHA", "HASP", "RTHU", "SPGR", "VATH", "WEFL"}
+)
+
+PENALTY_BASE = {
+    "AMDI": 1.0,
+    "BLTU": 1.0,
+    "DCCO": 1.0,
+    "DUNL": 1.0,
+    "GBHE": 1.0,
+    "LESA": 1.0,
+    "RNPH": 1.0,
+    "RTHU": 1.0,
+    "RUHU": 1.0,
+    "TBLO": 1.0,
+    "WEWA": 1.5,
+}
+
+# Strong evidence species -> weaker predictions repeatedly synchronized with it.
+# These are directional. Co-presence alone is insufficient to apply the rule.
+CONFUSIONS = {
+    "ARTE": ("COTE",),
+    "BAIS": ("CCLO", "LARB", "MAGO", "SAVS", "SPPI"),
+    "BHVI": ("CAVI",),
+    "BRSP": ("WEME",),
+    "BTYW": ("HEWA",),
+    "CONW": ("NOWA",),
+    "GADW": ("MALL",),
+    "HESP": ("DICK",),
+    "KIWA": ("NAWA",),
+    "LOSH": ("NSHR",),
+    "MOWA": ("MGWA",),
+    "NESP": ("SAVS",),
+    "PUFI": ("CAFI",),
+    "RUDU": ("PBGR", "YHBL"),
+    "SATH": ("BRSP",),
+    "SNGO": ("CANG",),
+    "SPPI": ("BAIS",),
+    "VESP": ("WEME",),
+    "WHWO": ("HAWO",),
+}
+
+# Fixed operating point from the four-model evaluation. Changing the user's
+# reporting threshold should not change which frames count as evidence.
+WEAK_ACTIVE = 0.70
+STRONG = 0.90
+
+
+WEAK_DISCOUNT = 0.75
+MIN_DOMINANT_FRACTION = 0.75
+DOMINANCE_MARGIN = 0.05
+ANHU_CEILING = 0.85
+
+# Ordered candidates for geographic soundalikes.
+LOCATION_PAIRS = {
+    "ATPU": ("TUPU",),
+    "BAGO": ("COGO",),
+    "BCCH": ("BOCH",),
+    "BHVI": ("CAVI",),
+    "BITH": ("GCTH", "SWTH"),
+    "BOOW": ("WISN",),
+    "CAGU": ("RBGU",),
+    "CAJA": ("BLJA",),
+    "CAVI": ("BHVI",),
+    "CBCH": ("BCCH",),
+    "COGO": ("BAGO",),
+    "EATO": ("SPTO",),
+    "GCTH": ("BITH",),
+    "HUGO": ("MAGO",),
+    "INBU": ("LAZB",),
+    "LAZB": ("INBU",),
+    "LOSH": ("NSHR",),
+    "MAGO": ("HUGO",),
+    "MOBL": ("NOCA",),
+    "MOCH": ("BCCH",),
+    "NOCA": ("MOBL",),
+    "NOPO": ("CORA",),
+    "NSHR": ("LOSH",),
+    "PAWR": ("WIWR",),
+    "PHVI": ("REVI",),
+    "PIGU": ("CEDW",),
+    "PIWA": ("DEJU", "OCWA"),
+    "RBGU": ("CAGU",),
+    "RBSA": ("RNSA", "YBSA"),
+    "RNSA": ("RBSA", "YBSA"),
+    "SCTA": ("WETA",),
+    "SPTO": ("EATO",),
+    "TUPU": ("ATPU",),
+    "VASW": ("AMRE",),
+    "WETA": ("SCTA",),
+    "WEWA": ("CHSP",),
+    "WIWR": ("PAWR",),
+    "YBSA": ("RBSA", "RNSA"),
+    "YTWA": ("SWSP",),
+}

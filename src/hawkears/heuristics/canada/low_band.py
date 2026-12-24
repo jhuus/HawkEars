@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 
-from copy import deepcopy
 import logging
+from copy import deepcopy
 from pathlib import Path
-from typing import cast, Optional
+from typing import Optional, cast
 
-from britekit import Audio
 import numpy as np
+from britekit import Audio
 from omegaconf import OmegaConf
 
-from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.class_manager import ClassManager
-from hawkears.core.occurrence_manager import OccurrenceManager
+from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.config_loader import load_auxiliary_config, resolve_config_paths
+from hawkears.core.occurrence_manager import OccurrenceManager
 from hawkears.core.worker_models import Predictor
 
 
