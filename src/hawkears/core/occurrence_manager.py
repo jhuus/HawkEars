@@ -90,8 +90,6 @@ class OccurrenceManager:
                         float(str(latitude)), float(str(longitude))
                     )
                     region = county.code if county is not None else None
-            if region is None:
-                week_num = None
             self.file_info[self._recording_key(recording_path)] = (region, week_num)
 
     def has_recording(self, recording_path: str | Path) -> bool:
@@ -213,15 +211,7 @@ class OccurrenceManager:
 
             self.file_info[name] = (region, week_num)
 
-    def get_value(self, recording_path: str | Path, class_name: str):
-        assert (
-            self.class_mgr.class_info_by_name(class_name) is not None
-        ), f"Class {class_name} not found."
-
-        if class_name not in self.class_name_set:
-            # Unmodelled species have no basis for geographic exclusion.
-            return 1.0
-
+    def _location_and_week(self, recording_path):
         recording_key = self._recording_key(recording_path)
         filename = Path(recording_path).name
         if self.file_info is not None and recording_key in self.file_info:
@@ -236,6 +226,23 @@ class OccurrenceManager:
             date = self.date if hasattr(self, "date") else self.cfg.hawkears.date
             if date == "file":
                 week_num = self._get_week_num_from_filename(filename)
+        return region, week_num
+
+    def context(self, recording_path):
+        """Return local data availability and week independently for each file."""
+        region, week = self._location_and_week(recording_path)
+        return bool(region and self._region_has_data(region)), week
+
+    def get_value(self, recording_path: str | Path, class_name: str):
+        assert (
+            self.class_mgr.class_info_by_name(class_name) is not None
+        ), f"Class {class_name} not found."
+
+        if class_name not in self.class_name_set:
+            # Unmodelled species have no basis for geographic exclusion.
+            return 1.0
+
+        region, week_num = self._location_and_week(recording_path)
         if region is None:
             # skip location/date filtering for this one,
             # e.g. a filelist entry with an invalid location

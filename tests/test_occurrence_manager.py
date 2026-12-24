@@ -99,6 +99,7 @@ def test_recording_metadata_takes_precedence_over_filelist(tmp_path, monkeypatch
         class_manager,
         [str(first), str(second)],
         recording_metadata={
+            "no-location.wav": {"recorded_at": "2026-05-18"},
             str(first): {
                 "region_code": "CA-ON-OT",
                 "recorded_at": "2026-05-18",
@@ -111,6 +112,8 @@ def test_recording_metadata_takes_precedence_over_filelist(tmp_path, monkeypatch
         },
     )
 
+    assert manager.context(first) == (True, 18)
+    assert manager.context("no-location.wav") == (False, 18)
     assert manager.has_recording(first)
     assert manager.has_recording(second)
     assert manager.get_value(first, "Test species") == 0.75

@@ -18,6 +18,8 @@ def manager(*codes, mode="he", include=None, occurrence=None):
     cfg.train.sed_fps = 4
     rows = [(code, code, "", "") for code in codes]
     classes = ClassManager(cfg, include, apply_taxonomy=False, class_rows=rows)
+    if occurrence is not None:
+        occurrence.context = lambda _: (True, None)
     return CanadaHeuristicsManager(cfg, classes, occurrence, None)
 
 

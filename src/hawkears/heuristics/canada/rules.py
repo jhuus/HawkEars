@@ -124,3 +124,11 @@ PEEPER_MIN_SECONDS = 5
 
 # Applied to the auxiliary model only, at merge time. Cache unfiltered scores.
 LOW_BAND_MINIMUM = {"RUGR": 0.80, "SPGR": 0.85}
+
+# Canadian checklist screen. A supported month may veto an annual discount.
+COMMUNITY_CEILING = 0.85
+COMMUNITY_LIMIT = -1.5
+COMPANION_BLOCKS = 2
+# Without a month to protect seasonal visitors, require stronger disagreement.
+UNDATED_LIMIT = -2.0
+SINGLE_COMPANION_LIMIT = -2.5

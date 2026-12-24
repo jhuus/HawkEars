@@ -17,6 +17,7 @@ from hawkears.heuristics.canada.low_band import LowBandHeuristics
 from hawkears.heuristics.canada.lower_scores import LowerScoreHeuristics
 from hawkears.heuristics.canada.soundalike import SoundAlikeHeuristics
 
+from .community import CommunityHeuristics
 from .weak_detections import WeakDetectionHeuristics
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class CanadaHeuristicsManager(HeuristicsManager):
         audio: Audio | None,
         *,
         cache=False,
+        recording_date=None,
     ):
         super().__init__()
         self.cfg = cfg
@@ -42,6 +44,7 @@ class CanadaHeuristicsManager(HeuristicsManager):
         self.low_band = LowBandHeuristics(
             cfg, class_mgr, occur_mgr, audio, self.device, defer_predictor=cache
         )
+        self.community = CommunityHeuristics(cfg, class_mgr, occur_mgr, recording_date)
         self.weak = WeakDetectionHeuristics(cfg, class_mgr)
         self.soundalike = SoundAlikeHeuristics(cfg, class_mgr)
         self.boost = BoostScoreHeuristics(cfg, class_mgr, occur_mgr, audio, self.device)
@@ -67,7 +70,6 @@ class CanadaHeuristicsManager(HeuristicsManager):
         if frame_map is None or not len(frame_map):
             return
 
-        # The sequence matters: add low-band evidence before checking soundalikes.
         if self.low_band.enabled:
             with self._trace("low-band", recording_path, frame_map):
                 self.low_band(
@@ -103,6 +105,14 @@ class CanadaHeuristicsManager(HeuristicsManager):
         return scores
 
     def process_remaining(self, recording_path, frame_map, start_seconds, coverage):
+        """Capture independent evidence after any auxiliary merge, before edits."""
+        evidence = self.community.observe(recording_path, frame_map, coverage)
+        self.process_acoustic(recording_path, frame_map, start_seconds)
+        if evidence is not None:
+            with self._trace("community", recording_path, frame_map):
+                self.community.apply(recording_path, frame_map, evidence)
+
+    def process_acoustic(self, recording_path, frame_map, start_seconds):
         with self._trace("weak", recording_path, frame_map):
             self.weak(frame_map)
         with self._trace("soundalike", recording_path, frame_map):

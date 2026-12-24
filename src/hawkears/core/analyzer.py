@@ -89,6 +89,7 @@ class Analyzer:
     song_cache = None
     songs_only_root: Path | None = None
     frame_cache = None
+    recording_date: str | None = None
     do_frames = False
     global_catalog = None
     model_mode = "hawkears"
@@ -218,11 +219,18 @@ class Analyzer:
         if not issubclass(cls, HeuristicsManager):
             raise TypeError(f"{class_path} must subclass HeuristicsManager")
 
-        if self.frame_cache is not None:
-            from hawkears.heuristics.canada.main import CanadaHeuristicsManager
+        from hawkears.heuristics.canada.main import CanadaHeuristicsManager
 
-            if cls is CanadaHeuristicsManager:
-                return cls(self.cfg, self.class_mgr, self.occur_mgr, None, cache=True)
+        if cls is CanadaHeuristicsManager:
+            cached = self.frame_cache is not None
+            return cls(
+                self.cfg,
+                self.class_mgr,
+                self.occur_mgr,
+                None if cached else audio,
+                cache=cached,
+                recording_date=self.recording_date,
+            )
         return cls(self.cfg, self.class_mgr, self.occur_mgr, audio)
 
     @staticmethod
@@ -1195,6 +1203,7 @@ class Analyzer:
 
         if songs_only_root is not None and (self.global_catalog is not None or top):
             raise ValueError("Songs-only filtering requires Canadian label output.")
+        self.recording_date = date
         self.songs_only_root = songs_only_root
         self.quiet = quiet
         self.return_results = return_results
