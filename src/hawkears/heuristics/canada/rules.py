@@ -12,6 +12,9 @@ CONFIRMATION_FRAMES = 24
 CONFIRMATION_SCORE = 0.85
 BOOST_RADIUS_SECONDS = 15
 BOOST_ABOVE = 0.35
+# In the two-family HE+BN blend, overlapping BirdNET segments spread
+# moderate scores into adjacent windows that would otherwise get boosted.
+HE_BN_BOOST_ABOVE = 0.40
 BOOST_EXPONENT = 0.4
 # The local boost recovers VATH intervals without adding unmarked
 # minutes in the replay. Leave the remaining exceptions in place.
@@ -141,14 +144,17 @@ SWTH_MIN_SECONDS = 0.5
 SWTH_REPEAT_SECONDS = (2, 30)  # inclusive, measured between call starts
 
 # Mourning Dove coos can resemble Flammulated Owl calls.
-FLOW_SUPPORT = 0.45
-FLOW_PROTECT = 0.97
-FLOW_MODO_MIN = 0.80
-FLOW_MAX_AT_MODO = 0.50
+# Preserve the original raw operating points under the three-second HE
+# calibration. The weak local dove cue is only used after three strong,
+# well-separated dove detections with little owl evidence.
+FLOW_SUPPORT = 0.0754
+FLOW_PROTECT = 0.9927
+FLOW_MODO_MIN = 0.6669
+FLOW_MAX_AT_MODO = 0.1089
 FLOW_MODO_COUNT = 3
 FLOW_MODO_SPACING_SECONDS = 5
 FLOW_MODO_RADIUS_SECONDS = 1
-FLOW_MODO_LOCAL = 0.20
+FLOW_MODO_LOCAL = 0.0074
 
 # A short, moderate call needs independent evidence of its competitor.
 MARSH_SHORT_SECONDS = 1.5

@@ -7,6 +7,7 @@ from scipy.ndimage import maximum_filter1d
 
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
+from hawkears.core.model_modes import parse_model_mode
 from hawkears.core.occurrence_manager import OccurrenceManager
 
 from . import rules
@@ -28,7 +29,13 @@ class BoostScoreHeuristics:
         self.radius = round(rules.BOOST_RADIUS_SECONDS * cfg.train.sed_fps)
         self.class_indexes = []
         self.class_codes = []  # handy for debugging
-        if not rules.uses_hawkears(cfg):
+        families = parse_model_mode(cfg.hawkears.model_mode)
+        self.boost_above = (
+            rules.HE_BN_BOOST_ABOVE
+            if families == ("hawkears", "birdnet")
+            else rules.BOOST_ABOVE
+        )
+        if "hawkears" not in families:
             return
         excluded = rules.BOOST_EXEMPT | rules.BACKGROUND_CLASSES
         for info in class_mgr.included_classes():
@@ -53,5 +60,5 @@ class BoostScoreHeuristics:
                 # Confirmation is recording-wide, but only the original strong
                 # frames can anchor a boost. Newly boosted frames cannot spread it.
                 nearby = maximum_filter1d(hi_mask, 2 * self.radius + 1, mode="constant")
-                boost_mask = nearby & (scores > rules.BOOST_ABOVE)
+                boost_mask = nearby & (scores > self.boost_above)
                 scores[boost_mask] **= rules.BOOST_EXPONENT

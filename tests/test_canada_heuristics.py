@@ -209,6 +209,22 @@ def test_boost_stays_within_fifteen_seconds_of_original_confirmation():
     np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), expected)
 
 
+@pytest.mark.parametrize("mode", [*HE_MODES, "birdnet+hawkears"])
+def test_boost_floor_only_increases_for_hawkears_birdnet_pair(mode):
+    mgr = manager("AMRO", mode=mode)
+    mgr.cfg.infer.min_score = 0.5
+    raw = np.full((28, 1), 0.9, dtype=np.float32)
+    raw[24:, 0] = [0.35, 0.38, 0.40, 0.41]
+    expected = raw.copy()
+    start = 27 if mode in ("he+bn", "birdnet+hawkears") else 25
+    expected[:24] **= 0.4
+    expected[start:] **= 0.4
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), expected)
+    np.testing.assert_array_equal(
+        mgr.process_cached("test", FrameData(raw, 7), 0), expected
+    )
+
+
 def test_boost_exceptions_and_biological_classes():
     mgr = manager(
         "Noise",
@@ -302,10 +318,10 @@ def test_dove_confusion_is_local_and_cache_safe(mode):
     mgr = manager("FLOW", "MODO", mode=mode)
     raw = np.zeros((80, 2), dtype=np.float32)
     raw[[0, 20, 40], 1] = 0.80
-    raw[45:48, 0] = [0.45, 0.955, 0.55]
-    raw[51, 1] = 0.20  # One second after the last supported frame.
+    raw[45:48, 0] = [0.0754, 0.983, 0.0754]
+    raw[51, 1] = 0.0074  # One second after the last supported frame.
     raw[56, 0] = 0.91  # Beyond the radius.
-    raw[65:68, 0] = [0.5, 0.97, 0.85]
+    raw[65:68, 0] = [0.5, 0.9927, 0.85]
     raw[65, 1] = 0.81
     raw[79, 0] = 0.83
     raw[75, 1] = 0.2
@@ -321,10 +337,10 @@ def test_dove_confusion_is_local_and_cache_safe(mode):
     "last,dove,owl,local,suppress",
     [
         (39, 0.8, 0, 0.33, False),
-        (40, 0.799, 0, 0.33, False),
-        (40, 0.8, 0.50, 0.33, False),
-        (40, 0.8, 0, 0.199, False),
-        (40, 0.8, 0, 0.20, True),
+        (40, 0.6668, 0, 0.33, False),
+        (40, 0.6669, 0.1089, 0.33, False),
+        (40, 0.6669, 0, 0.0073, False),
+        (40, 0.6669, 0.1088, 0.0074, True),
     ],
 )
 def test_flow_requires_spaced_dove_evidence(last, dove, owl, local, suppress):
