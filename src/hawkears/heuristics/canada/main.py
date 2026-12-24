@@ -106,6 +106,10 @@ class CanadaHeuristicsManager(HeuristicsManager):
 
     def process_remaining(self, recording_path, frame_map, start_seconds, coverage):
         """Capture independent evidence after any auxiliary merge, before edits."""
+        # Fresh and cached runs meet here. Each row is a time frame and each
+        # column is a model class. "Raw" below includes any low-band merge.
+        # Capture the evidence now so a later boost cannot turn a weak ID
+        # into a strong companion that influences another species.
         evidence = self.community.observe(recording_path, frame_map, coverage)
         self.process_acoustic(recording_path, frame_map, start_seconds)
         if evidence is not None:
@@ -113,6 +117,8 @@ class CanadaHeuristicsManager(HeuristicsManager):
                 self.community.apply(recording_path, frame_map, evidence)
 
     def process_acoustic(self, recording_path, frame_map, start_seconds):
+        # Resolve acoustic confusions before counting the strong frames
+        # that qualify a species for a boost. All four stages edit in place.
         with self._trace("weak", recording_path, frame_map):
             self.weak(frame_map)
         with self._trace("soundalike", recording_path, frame_map):

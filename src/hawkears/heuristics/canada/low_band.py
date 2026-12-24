@@ -15,7 +15,7 @@ from hawkears.core.config_loader import load_auxiliary_config, resolve_config_pa
 from hawkears.core.occurrence_manager import OccurrenceManager
 from hawkears.core.worker_models import Predictor
 
-from .rules import LOW_BAND_MINIMUM
+from .rules import LOW_BAND_MINIMUM, uses_hawkears
 
 
 def selected_grouse(class_mgr: ClassManager):
@@ -43,7 +43,7 @@ class LowBandHeuristics:
         defer_predictor=False,
     ):
         self.enabled = False
-        if not cfg.hawkears.low_band_classifier:
+        if not uses_hawkears(cfg) or not cfg.hawkears.low_band_classifier:
             return
         selected = selected_grouse(class_mgr)
         if not selected:
@@ -167,11 +167,14 @@ class LowBandHeuristics:
         )
 
     def apply(self, frame_map, low_band_frame_map, coverage, *, cached=False):
-        # shape = (num_frames, num_classes) and occasionally the two maps
-        # differ by one or two frames
+        # Use the common time span because the models can differ by a frame
+        # or two. The species minimum gates only the auxiliary contribution.
+        # The merge can raise a main-model score or leave it unchanged.
         num_frames = min(frame_map.shape[0], low_band_frame_map.shape[0])
         for from_idx, to_idx, minimum in self.class_indexes:
             if cached:
+                # Cached columns are always [RUGR, SPGR], regardless of the
+                # auxiliary checkpoint's class order or current selection.
                 from_idx = self.cache_indexes.index(from_idx)
             assert (
                 to_idx < frame_map.shape[1] and from_idx < low_band_frame_map.shape[1]

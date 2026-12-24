@@ -90,7 +90,13 @@ def create_cache(analyzer, root, start_seconds):
         ]
         mappings["birdcode"] = _digest(analyzer._birdcode_mapping)
     low_codes = ()
-    if not analyzer.global_catalog and settings.low_band_classifier:
+    # External-only modes never produce auxiliary scores. Keep the same
+    # HawkEars cache identity when a YAML override bypasses postprocessing.
+    if (
+        not analyzer.global_catalog
+        and "hawkears" in families
+        and settings.low_band_classifier
+    ):
         low_codes = ("RUGR", "SPGR")
         checkpoints["low_band"] = _models(settings.low_band_ckpt_folder, None, backend)
         auxiliary = load_auxiliary_config(

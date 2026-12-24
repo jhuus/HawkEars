@@ -28,7 +28,7 @@ class BoostScoreHeuristics:
         self.radius = round(rules.BOOST_RADIUS_SECONDS * cfg.train.sed_fps)
         self.class_indexes = []
         self.class_codes = []  # handy for debugging
-        if not rules.hawkears_only(cfg):
+        if not rules.uses_hawkears(cfg):
             return
         excluded = rules.BOOST_EXEMPT | rules.BACKGROUND_CLASSES
         for info in class_mgr.included_classes():
@@ -48,6 +48,7 @@ class BoostScoreHeuristics:
         for index in self.class_indexes:
             scores = frame_map[:, index]
             hi_mask = scores > rules.CONFIRMATION_SCORE
+            # The qualifying frames can come from several separate calls.
             if hi_mask.sum() >= rules.CONFIRMATION_FRAMES:
                 # Confirmation is recording-wide, but only the original strong
                 # frames can anchor a boost. Newly boosted frames cannot spread it.

@@ -82,7 +82,7 @@ Global BirdCODE needs the full 9,422-label checkpoint. A regional checkpoint alo
 
 In Canada / Northern USA scope, location and date information enables geographic occurrence filtering. You can provide one location for all recordings using coordinates or an eBird region, or use a CSV file with per-recording values. The CSV file must include `filename`, `latitude`, `longitude` and `recording_date` columns.
 
-Without active local occurrence filtering, HawkEars-only runs use [bird community checks](README.md#location-and-date-processing) automatically. Strong companion birds can help discount unlikely identifications or resolve overlapping soundalikes. The checks use local data and work with existing frame caches. Global and combined model runs skip them.
+Without active local occurrence filtering, Canada / Northern USA runs that include HawkEars use [bird community checks](README.md#location-and-date-processing) automatically. Strong companion birds can help discount unlikely identifications or resolve overlapping soundalikes. The checks use local data and work with existing frame caches. In combined modes, the checks use the ensemble scores. Global runs and modes without HawkEars skip Canadian heuristics and the low-band classifier.
 
 If you click **Cancel** during an analysis run, recordings already in progress will finish and their detections will be saved, but no additional recordings will be started.
 

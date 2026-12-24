@@ -3,8 +3,9 @@
 from hawkears.core.model_modes import parse_model_mode
 
 
-def hawkears_only(cfg):
-    return parse_model_mode(cfg.hawkears.model_mode) == ("hawkears",)
+def uses_hawkears(cfg):
+    # In combined modes the rules operate on the calibrated ensemble scores.
+    return "hawkears" in parse_model_mode(cfg.hawkears.model_mode)
 
 
 CONFIRMATION_FRAMES = 24
@@ -114,6 +115,9 @@ LOCATION_PAIRS = {
 # Independent runs of this duration survive the indicated directional discount.
 PROTECTED_RUN_SECONDS = {("BAIS", "SPPI"): 1.0}
 
+# ACOUSTIC_PAIRS maps the ID being checked to the competing sound.
+# This direction is the reverse of CONFUSIONS. Each target has its own
+# timing test in soundalike.py.
 ACOUSTIC_PAIRS = {"BWHA": "WTSP", "VATH": "WTSP", "SWTH": "FROG-PEEP"}
 ACOUSTIC_FLOOR = 0.50
 WTSP_RADIUS_SECONDS = 1.25
@@ -125,7 +129,9 @@ PEEPER_MIN_SECONDS = 5
 # Applied to the auxiliary model only, at merge time. Cache unfiltered scores.
 LOW_BAND_MINIMUM = {"RUGR": 0.80, "SPGR": 0.85}
 
-# Canadian checklist screen. A supported month may veto an annual discount.
+# These cutoffs are mean log odds ratios from checklists. At -1.5 the
+# geometric mean of the odds ratios is about 0.22. The multiplier applied
+# to acoustic scores is WEAK_DISCOUNT, independent of the odds ratio.
 COMMUNITY_CEILING = 0.85
 COMMUNITY_LIMIT = -1.5
 COMPANION_BLOCKS = 2

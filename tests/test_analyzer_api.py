@@ -660,3 +660,52 @@ def test_quiet_timing_callback_matches_cli_without_collecting_results(
     assert timings == [AnalysisTiming(5.25, 30, 60000)]
     assert timings[0].speed == 2000
     assert AnalysisTiming(1, 0, 10).speed is None
+
+
+@pytest.mark.parametrize(
+    "mode,enabled",
+    [
+        ("he", True),
+        ("he+bn", True),
+        ("combined", True),
+        ("bc+he+bn", True),
+        ("bn", False),
+        ("bc", False),
+        ("bc+bn", False),
+    ],
+)
+def test_canada_model_mode_controls_heuristics_and_low_band(tmp_path, mode, enabled):
+    from unittest.mock import patch
+
+    from hawkears.commands import _analyze
+
+    (tmp_path / "data" / "ckpt").mkdir(parents=True)
+    with patch("hawkears.core.analyzer.Analyzer") as analyzer:
+        _analyze.analyze(
+            input_path=str(tmp_path),
+            data_root=tmp_path,
+            scope="canada",
+            model_mode=mode,
+            low_band=True,
+            quiet=True,
+            raise_errors=True,
+        )
+        settings = analyzer.call_args.args[0].hawkears
+        assert (settings.heuristics_manager is not None) is enabled
+        assert settings.low_band_classifier is enabled
+
+
+def test_heuristics_loader_respects_scope_mode_and_explicit_null():
+    from hawkears.core.config import HawkEarsBaseConfig
+
+    worker = Analyzer.__new__(Analyzer)
+    worker.cfg = HawkEarsBaseConfig()
+    worker.cfg.hawkears.heuristics_manager = "unused.no_such_manager"
+    worker.model_families = ("birdcode", "birdnet")
+    assert worker._load_heuristics_manager(None) is None
+    worker.model_families = ("hawkears", "birdnet")
+    worker.global_catalog = object()
+    assert worker._load_heuristics_manager(None) is None
+    worker.global_catalog = None
+    worker.cfg.hawkears.heuristics_manager = None
+    assert worker._load_heuristics_manager(None) is None

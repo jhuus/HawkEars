@@ -317,6 +317,9 @@ def analyze(
                 )
             if low_band:
                 raise ValueError("--low-band is only available for Canada")
+        elif not uses_hawkears and low_band and not quiet:
+            logging.info("Skipping --low-band because the mode excludes HawkEars.")
+        if scope == "global" or not uses_hawkears:
             cfg.hawkears.low_band_classifier = False
             cfg.hawkears.heuristics_manager = None
 
@@ -360,6 +363,7 @@ def analyze(
                     "For faster performance with lower accuracy, use the --models option to reduce ensemble size (e.g. --models 2)."
                 )
 
+        if not quiet and cfg.hawkears.heuristics_manager is not None:
             from hawkears.heuristics.canada.low_band import selected_grouse
 
             if not selected_grouse(analyzer.class_mgr):
@@ -619,7 +623,7 @@ def analyze(
     "--low-band/--no-low-band",
     "low_band",
     default=None,
-    help="Enable or disable the low-band classifier.",
+    help="Enable or disable the low-band classifier in Canada modes that include HawkEars.",
 )
 @click.option(
     "--songs-only",

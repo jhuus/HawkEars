@@ -22,7 +22,7 @@ class SoundAlikeHeuristics:
         self.cfg = cfg
         self.fps = cfg.train.sed_fps
         self.targets = {}
-        if rules.hawkears_only(cfg):
+        if rules.uses_hawkears(cfg):
             for target, source in rules.ACOUSTIC_PAIRS.items():
                 bird = class_mgr.class_info_by_code(target)
                 competitor = class_mgr.class_info_by_code(source)
@@ -44,6 +44,8 @@ class SoundAlikeHeuristics:
             if peak >= rules.STRONG or other.max() < rules.ACOUSTIC_FLOOR:
                 continue
             radius = round(rules.WTSP_RADIUS_SECONDS * self.fps)
+            # The models can place the same sound a few frames apart.
+            # Compare each target frame with the best nearby WTSP score.
             near = maximum_filter1d(other, 2 * radius + 1, mode="constant")
             active = scores >= rules.ACOUSTIC_FLOOR
             covered = active & (near >= rules.ACOUSTIC_FLOOR)
@@ -68,6 +70,8 @@ class SoundAlikeHeuristics:
         if high.sum() < minimum:
             return
         radius = round(rules.PEEPER_RADIUS_SECONDS * self.fps)
+        # Count Spring Peeper frames in a window centered on each potential
+        # Swainson's Thrush frame. The required duration can be intermittent.
         counts = np.convolve(high, np.ones(2 * radius + 1), mode="full")
         nearby = counts[radius : radius + len(scores)] >= minimum
         scores[nearby & (scores >= rules.ACOUSTIC_FLOOR)] = 0

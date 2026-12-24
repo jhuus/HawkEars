@@ -42,8 +42,10 @@ def build(source, output):
             np.fill_diagonal(joint, hits)
             if (joint < 0).any() or (joint > hits).any() or (hits > total).any():
                 raise ValueError(f"Missing or invalid checklist counts in {subset}")
-            # Rows are companions, columns are candidates. Shrink conditional
-            # reporting rates toward the candidate's marginal rate.
+            # p[j] is the reporting rate of bird j across all checklists in
+            # this period. q[i, j] is its rate on lists containing bird i.
+            # Adding 500 hypothetical lists at the usual rate p[j] prevents
+            # rare companions from producing extreme estimates on little data.
             p = (hits + 0.5) / (total + 1)
             q = (joint + 500 * p) / (hits[:, None] + 500)
             supported = hits >= 100
@@ -54,6 +56,9 @@ def build(source, output):
                 np.fill_diagonal(values, 0)
                 return np.clip(values, -3, 3).astype(np.float32)
 
+            # The minute check uses changes in log odds. The soundalike
+            # resolver compares annual log rate ratios (lift) across birds.
+            # Both are zero for a candidate reported at its usual rate.
             contrasts.append(bounded(logit(q) - logit(p)))
             supports.append(supported)
             if subset == "all":

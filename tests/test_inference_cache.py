@@ -244,3 +244,32 @@ def test_incremental_song_cache_and_model_replacement(recordings, monkeypatch):
     run(songs_only=True)
     assert events == ["load", "a.wav"]
     assert model.return_value.predict.call_count == 4
+
+
+@pytest.mark.parametrize("include_hawkears", [False, True])
+def test_low_band_cache_requires_hawkears(tmp_path, monkeypatch, include_hawkears):
+    from hawkears.core import inference_cache
+
+    cfg = HawkEarsBaseConfig()
+    cfg.hawkears.low_band_classifier = True
+    cfg.hawkears.model_mode = "he+bn" if include_hawkears else "bn"
+    cfg.infer.max_models = 1
+    worker = SimpleNamespace(
+        cfg=cfg,
+        model_mode=cfg.hawkears.model_mode,
+        model_families=("hawkears", "birdnet") if include_hawkears else ("birdnet",),
+        class_mgr=SimpleNamespace(
+            all_classes=lambda: [SimpleNamespace(model_code="RUGR")]
+        ),
+        global_catalog=None,
+        _external_platt={},
+        _hawk_platt=(1, 0, 1e-7),
+        _weight_overrides={},
+        _birdnet_snapshot=(None, {"birdnet": {}}),
+    )
+    monkeypatch.setattr(inference_cache, "_models", lambda *args: [])
+    monkeypatch.setattr(inference_cache, "load_auxiliary_config", lambda *a, **kw: {})
+    cache = inference_cache.create_cache(worker, tmp_path, 0)
+    assert bool(cache.config.low_band_codes) is include_hawkears
+    assert ("low_band" in cache.config.checkpoints) is include_hawkears
+    assert ("low_band" in cache.config.inference) is include_hawkears

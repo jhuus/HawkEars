@@ -208,7 +208,11 @@ class Analyzer:
         Load a HeuristicsManager subclass, if one was specified.
         """
         class_path = self.cfg.hawkears.heuristics_manager
-        if class_path is None:
+        if (
+            class_path is None
+            or self.global_catalog is not None
+            or "hawkears" not in self.model_families
+        ):
             return None
 
         module_path, class_name = class_path.rsplit(".", 1)

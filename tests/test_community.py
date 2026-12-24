@@ -45,8 +45,9 @@ def test_tables_use_embedded_codes_and_are_shared():
     assert not np.any(table.contrast[~table.supported])
 
 
-def test_excluded_companion_and_cached_evidence():
-    mgr = manager(include=["ANHU"])
+@pytest.mark.parametrize("mode", ["he", "he+bc", "he+bn", "he+bc+bn"])
+def test_excluded_companion_and_cached_evidence(mode):
+    mgr = manager(include=["ANHU"], mode=mode)
     raw = clip()
     raw.flags.writeable = False
     expected = raw.copy()
@@ -80,7 +81,9 @@ def test_season_and_local_occurrence_protect_candidates():
         manager(date="0101"),
         manager(context=(True, 20)),
         manager(context=(False, 0)),
-        manager(mode="he+bn"),
+        manager(mode="bn"),
+        manager(mode="bc"),
+        manager(mode="bc+bn"),
     ):
         np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
     assert manager(context=(False, 21)).adjusted_scores("test", raw, 0)[37, 1] < 0.7
@@ -134,8 +137,9 @@ def sapsuckers():
     return raw
 
 
-def test_sapsucker_duplicate_and_separate_call():
-    mgr = manager(SAPS, date="0601")
+@pytest.mark.parametrize("mode", ["he", "he+bc", "he+bn", "he+bc+bn"])
+def test_sapsucker_duplicate_and_separate_call(mode):
+    mgr = manager(SAPS, date="0601", mode=mode)
     raw = sapsuckers()
     raw[90:92, 3] = 0.99
     raw.flags.writeable = False

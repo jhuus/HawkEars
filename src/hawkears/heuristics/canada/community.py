@@ -22,8 +22,13 @@ _table_lock = Lock()
 
 @dataclass(frozen=True)
 class Tables:
+    # Both matrices use [companion, candidate] in checklist code order.
+    # contrast adds a leading period axis (0 = annual, 1..12 = month).
+    # A negative contrast means the candidate is reported less often on
+    # lists with that companion than on all lists for the same period.
+    # lift compares relative reporting rates across soundalike candidates.
     codes: tuple[str, ...]
-    contrast: np.ndarray  # annual, then January to December
+    contrast: np.ndarray  # log odds ratio
     supported: np.ndarray
     lift: np.ndarray  # annual log relative reporting rates
 
@@ -87,15 +92,19 @@ class CommunityHeuristics:
         self.date = recording_date if recording_date is not None else cfg.hawkears.date
         self.block = round(cfg.train.sed_fps * 3)
         self.enabled = False
-        if not rules.hawkears_only(cfg):
+        if not rules.uses_hawkears(cfg):
             return
         # lru_cache alone can unzip a separate copy per simultaneous first call.
         with _table_lock:
             self.tables = load_tables()
         ids = {code: i for i, code in enumerate(self.tables.codes)}
         self.codes = tuple(i.model_code for i in classes.all_classes())
+        # Model order can differ from table order. Never index the tables
+        # with -1 (a class outside the bird catalog, e.g. a mammal).
         self.lookup = np.array([ids.get(c, -1) for c in self.codes])
         self.birds = self.lookup >= 0
+        # All modeled birds can supply context, even when the user has
+        # selected just one species for output. Only selected IDs are edited.
         self.selected = (
             np.array([i.include for i in classes.all_classes()], dtype=bool)
             & self.birds
@@ -111,14 +120,18 @@ class CommunityHeuristics:
         month = recording_month(self.date, path)
         if self.occurrence is not None:
             local, week = self.occurrence.context(path)
+            # Avoid penalizing the same ID twice for geography. If local
+            # filtering cannot run, a file's date can still protect visitors.
             if local and self.cfg.hawkears.min_occurrence > 0:
                 return None
             if week is not None:
+                # Occurrence data use four bins per month, numbered 0..47.
                 month = week // 4 + 1
-        # A partial last block counts once, even if it has only one frame.
         if coverage is not None and not coverage.all():
             # Missing scores cannot establish independent acoustic support.
             return None
+        # Count three-second blocks rather than individual high frames so
+        # a burst within one block contributes only once. Keep the short tail.
         size = self.block
         stop = len(raw) // size * size
         peaks = raw[:stop].reshape(stop // size, size, raw.shape[1]).max(axis=1)
@@ -130,6 +143,8 @@ class CommunityHeuristics:
     def apply(self, path, scores, evidence):
         if evidence is None:
             return
+        # Twenty blocks span one minute. The candidate and its companions
+        # must occur in that same window. left and right are frame indices.
         for start in range(0, len(evidence.peaks), 20):
             peaks = evidence.peaks[start : start + 20]
             strong = peaks >= rules.STRONG
@@ -138,12 +153,15 @@ class CommunityHeuristics:
             if not len(eligible):
                 continue
             original = peaks.max(axis=0)
+            # Rank by number of strong blocks, breaking ties by raw peak.
             order = np.argsort(-(counts[eligible] + original[eligible]), kind="stable")
             ranked = eligible[order]
             left = start * self.block
             right = min(len(scores), left + 20 * self.block)
             window = scores[left:right]
             adjusted = window.max(axis=0)
+            # A strong original peak protects the bird even if an acoustic
+            # rule lowered its score. A high adjusted peak also protects it.
             candidates = np.flatnonzero(
                 self.selected
                 & (adjusted >= rules.WEAK_ACTIVE)
@@ -162,6 +180,9 @@ class CommunityHeuristics:
                     and window[-1, j] >= rules.ACOUSTIC_FLOOR
                 ):
                     continue
+                # A companion must be strong at least once while the candidate
+                # is quiet. Otherwise both IDs might describe the same sound.
+                # Check the four highest-ranked birds and keep up to three.
                 independent = peaks[:, j] < rules.ACOUSTIC_FLOOR
                 companions = ranked[:4]
                 companions = companions[
@@ -185,6 +206,8 @@ class CommunityHeuristics:
                         [self.codes[k] for k in companions],
                     )
 
+        # The second pass considers overlapping IDs in specific groups.
+        # It can use companions from anywhere in the recording.
         self.resolver.apply(
             path,
             scores,
@@ -202,6 +225,8 @@ class CommunityHeuristics:
             limit = (
                 rules.SINGLE_COMPANION_LIMIT if len(rows) == 1 else rules.UNDATED_LIMIT
             )
+        # More negative means less plausible. With a date, BOTH annual and
+        # monthly means must pass. Sparse data in either period veto the edit.
         for period in ((0, month) if month else (0,)):
             supported = self.tables.supported[period]
             if not supported[col] or not supported[rows].all():

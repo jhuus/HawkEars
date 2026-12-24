@@ -9,7 +9,7 @@ from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.occurrence_manager import OccurrenceManager
 
-from .rules import PENALTY_BASE, hawkears_only
+from .rules import PENALTY_BASE, uses_hawkears
 
 
 class LowerScoreHeuristics:
@@ -32,7 +32,7 @@ class LowerScoreHeuristics:
         self.class_indexes = []
         self.class_codes = []  # useful for debugging
         self.base_values = []
-        if not hawkears_only(cfg):
+        if not uses_hawkears(cfg):
             return
         for code, base in PENALTY_BASE.items():
             info = self.class_mgr.class_info_by_code(code)
@@ -52,8 +52,8 @@ class LowerScoreHeuristics:
         if frame_map is None:
             return
 
-        # Exponent is an array whose values depend on the scores,
-        # so that more confident values are lowered less aggressively.
+        # Raising a score between 0 and 1 to a power above 1 lowers it.
+        # The cubic term fades near 1, leaving the species-specific base.
         for i, index in enumerate(self.class_indexes):
             scores = frame_map[:, index]
             base_value = self.base_values[i]

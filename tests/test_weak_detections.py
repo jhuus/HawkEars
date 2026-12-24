@@ -35,7 +35,7 @@ def test_unselected_source_can_explain_a_weak_event_but_not_a_separate_call():
     np.testing.assert_array_equal(scores, expected)
 
 
-@pytest.mark.parametrize("mode", ["bn", "birdcode", "he+bc", "he+bn"])
+@pytest.mark.parametrize("mode", ["bn", "birdcode", "bc+bn"])
 def test_other_models_unchanged(mode):
     rule = make_rule("BAIS", "CCLO", "ANHU", mode=mode)
     scores = np.array([[0.99, 0.72, 0.73]])

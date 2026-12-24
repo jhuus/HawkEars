@@ -10,7 +10,7 @@ class WeakDetectionHeuristics:
         self.pairs = []
         self.protected_runs = {}
         self.anhu = None
-        if not rules.hawkears_only(cfg):
+        if not rules.uses_hawkears(cfg):
             return
 
         # An unselected class still provides evidence in the full frame map.
@@ -43,6 +43,8 @@ class WeakDetectionHeuristics:
             scores = frame_map[:, self.anhu]
             if rules.WEAK_ACTIVE <= scores.max() < rules.STRONG:
                 active = scores >= rules.WEAK_ACTIVE
+                # An ANHU spike is isolated only if neither adjacent frame
+                # reaches WEAK_ACTIVE. A stronger neighbour also counts.
                 isolated = active & (scores < rules.ANHU_CEILING)
                 isolated[1:] &= ~active[:-1]
                 isolated[:-1] &= ~active[1:]
@@ -75,7 +77,9 @@ class WeakDetectionHeuristics:
                 ):
                     continue
 
-                # Preserve independent calls elsewhere in the recording.
+                # Test dominance twice. The recording-wide check above
+                # measures overall overlap. Requiring the same fraction
+                # within each run protects a separate call by the weaker bird.
                 edges = np.flatnonzero(np.diff(active, prepend=False, append=False))
                 protect = self.protected_runs.get((source, index))
                 for start, end in edges.reshape(-1, 2):

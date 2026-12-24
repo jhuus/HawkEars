@@ -2,6 +2,7 @@ import logging
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
@@ -23,8 +24,13 @@ def manager(*codes, mode="he", include=None, occurrence=None):
     return CanadaHeuristicsManager(cfg, classes, occurrence, None)
 
 
-def test_adjustments_preserve_evidence_and_trace_changed_ranges(caplog):
-    mgr = manager("ANHU", "BAIS", "CCLO")
+HE_MODES = ("he", "he+bc", "he+bn", "he+bn+bc", "combined")
+EXTERNAL_MODES = ("bc", "bn", "bc+bn")
+
+
+@pytest.mark.parametrize("mode", HE_MODES)
+def test_adjustments_preserve_evidence_and_trace_changed_ranges(caplog, mode):
+    mgr = manager("ANHU", "BAIS", "CCLO", mode=mode)
     raw = np.array([[0.81, 0.99, 0.76], [0, 0.99, 0.74]])
     raw.flags.writeable = False
     with caplog.at_level(logging.DEBUG, logger="hawkears.heuristics.canada.main"):
@@ -54,8 +60,9 @@ def test_geographic_transfer_cannot_discard_selected_source():
     np.testing.assert_array_equal(mgr.adjusted_scores("test.wav", raw, 0), raw)
 
 
-def test_wtsp_preserves_harris_sparrow_and_unrelated_hawk_calls():
-    mgr = manager("HASP", "BWHA", "WTSP", include=["HASP", "BWHA"])
+@pytest.mark.parametrize("mode", HE_MODES)
+def test_wtsp_preserves_harris_sparrow_and_unrelated_hawk_calls(mode):
+    mgr = manager("HASP", "BWHA", "WTSP", include=["HASP", "BWHA"], mode=mode)
     raw = np.zeros((30, 3))
     raw[:4] = [0.78, 0.82, 0.56]
     raw[-1, 1] = 0.77
@@ -90,7 +97,7 @@ def test_peepers_require_five_seconds_of_local_evidence():
 
 
 def test_external_modes_bypass_hawkears_acoustic_rules():
-    for mode in ("bc", "bn", "he+bc", "he+bn", "bc+bn", "he+bn+bc"):
+    for mode in EXTERNAL_MODES:
         mgr = manager("WTSP", "HASP", "VATH", "BWHA", "SWTH", "FROG-PEEP", mode=mode)
         raw = np.tile([0.99, 0.8, 0.8, 0.8, 0.8, 0.8], (20, 1))
         np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
@@ -139,12 +146,20 @@ def test_boost_exceptions_and_biological_classes():
     )
 
 
-def test_adjustments_are_specific_to_validated_mode():
-    raw = np.full((30, 3), 0.88)
+def test_score_adjustments_require_hawkears():
+    # Only AMRO reaches the confirmation count. The other two species
+    # exercise the penalties without also qualifying for a boost.
+    raw = np.zeros((30, 3))
+    raw[:, 2] = 0.88
     raw[-1] = [0.75, 0.75, 0.45]
-    for mode in ("bc", "bn", "he+bc", "he+bn", "bc+bn", "he+bc+bn"):
+    for mode in EXTERNAL_MODES:
         mgr = manager("WEWA", "DUNL", "AMRO", mode=mode)
         np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
+    for mode in HE_MODES:
+        mgr = manager("WEWA", "DUNL", "AMRO", mode=mode)
+        result = mgr.adjusted_scores("test", raw, 0)
+        assert result[-1, 0] < result[-1, 1] < 0.75
+        assert result[-1, 2] > 0.7
     mgr = manager("WEWA", "DUNL", "GBHE")
     raw = np.full((1, 3), 0.75)
     np.testing.assert_allclose(
