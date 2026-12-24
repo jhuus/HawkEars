@@ -39,7 +39,7 @@ def test_audio_load_failure_does_not_report_recording_as_completed(
     analyzer = Analyzer.__new__(Analyzer)
     analyzer.cfg = SimpleNamespace(
         misc=SimpleNamespace(ckpt_folder=tmp_path),
-        audio=SimpleNamespace(spec_duration=3.0),
+        audio=SimpleNamespace(spec_duration=3.0, top_db=60, choose_channel=True),
         infer=SimpleNamespace(max_models=1),
     )
     analyzer.quiet = True
@@ -86,7 +86,7 @@ def test_valid_recording_without_predictions_reports_empty_completion(
     analyzer = Analyzer.__new__(Analyzer)
     analyzer.cfg = SimpleNamespace(
         misc=SimpleNamespace(ckpt_folder=tmp_path),
-        audio=SimpleNamespace(spec_duration=3.0),
+        audio=SimpleNamespace(spec_duration=3.0, top_db=60, choose_channel=True),
         infer=SimpleNamespace(max_models=1),
     )
     analyzer.quiet = True

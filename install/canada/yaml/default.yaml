@@ -9,7 +9,7 @@ audio:
   choose_channel: true
   use_spec_cache: true
   convert_to_db: true
-  top_db: 80
+  top_db: 60
 infer:
   min_score: 0.7
   audio_power: 1.0
@@ -18,8 +18,9 @@ infer:
   scaling_coefficient: 1.0
   scaling_intercept: 0.0
 hawkears:
-  hawkears_platt_slope: 1.4703
-  hawkears_platt_intercept: 0.5006
+  # Four staggered models, 60 dB, three-second calibration windows.
+  hawkears_platt_slope: 1.4892
+  hawkears_platt_intercept: 0.3910
   hawkears_platt_epsilon: 1.0e-07
   max_label_length: null
   max_label_length_merge_threshold: 0.5

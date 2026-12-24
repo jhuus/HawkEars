@@ -11,6 +11,7 @@ from britekit.core.util import get_device
 from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.occurrence_manager import OccurrenceManager
+from hawkears.core.worker_models import split_stereo
 from hawkears.heuristics.base import HeuristicsManager
 from hawkears.heuristics.canada.boost_scores import BoostScoreHeuristics
 from hawkears.heuristics.canada.low_band import LowBandHeuristics
@@ -87,7 +88,10 @@ class CanadaHeuristicsManager(HeuristicsManager):
             # Reproduce the shared-audio resampling path on a main-cache hit.
             audio = Audio(cfg=self.cfg)
             audio.use_sparse_mel = True
-            audio.load(recording_path)
+            # Apply the same dead/clipped-channel checks as on a cold run.
+            # The low-band models only need the preferred signal.
+            audio.load(recording_path, keep_alternate=split_stereo(self.cfg))
+            audio.alternate = None
             if audio.signal is None:
                 return False
         data.low_band = self.low_band.cache_scores(recording_path, start_seconds, audio)

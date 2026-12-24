@@ -18,6 +18,21 @@ _worker_models: ContextVar["WorkerModelCache | None"] = ContextVar(
 _CLASS_METADATA = ("class_names", "class_codes", "class_alt_names", "class_alt_codes")
 
 
+def split_stereo(cfg) -> bool:
+    """Use the four-model split only when the user enabled channel selection."""
+    return cfg.infer.max_models == 4 and cfg.audio.choose_channel
+
+
+def main_model_options(cfg):
+    """Keep the main predictor and its cache key on the same preprocessing policy."""
+    # Model indices are zero-based. Keep low-band and song models on their
+    # checkpoint settings, and respect explicit mixdown (including CPU defaults).
+    return {
+        "audio_overrides": {"top_db": cfg.audio.top_db},
+        "alternate_channel_model": 3 if split_stereo(cfg) else None,
+    }
+
+
 class WorkerModelCache:
     def __init__(self, workers: int, on_ready: Callable[[], None] | None = None):
         self._lock = threading.Lock()

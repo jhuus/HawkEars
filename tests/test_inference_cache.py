@@ -21,7 +21,11 @@ def recordings(tmp_path, monkeypatch):
     events = []
 
     class Predictor(ScoreLabeler):
-        def __init__(self, directory, cfg):
+        def __init__(self, directory, cfg, *, audio_overrides, alternate_channel_model):
+            assert audio_overrides == {"top_db": cfg.audio.top_db}
+            assert alternate_channel_model == (
+                3 if cfg.infer.max_models == 4 and cfg.audio.choose_channel else None
+            )
             super().__init__(cfg, *map(list, zip(*rows)))
             events.append("load")
             self.audio = SimpleNamespace(
@@ -45,6 +49,8 @@ def recordings(tmp_path, monkeypatch):
         threads=1,
         cache=True,
         count=1,
+        top_db=60,
+        choose_channel=True,
         cancel_after=None,
         songs_only=False,
         rtypes=None,
@@ -55,6 +61,8 @@ def recordings(tmp_path, monkeypatch):
         cfg.hawkears.low_band_classifier = False
         cfg.infer.label_field = "names"
         cfg.infer.max_models = count
+        cfg.audio.top_db = top_db
+        cfg.audio.choose_channel = choose_channel
         cfg.infer.num_threads = threads
         cfg.infer.min_score = threshold
         cfg.train.sed_fps = 10
@@ -96,6 +104,24 @@ def test_filters_reapplied_without_predictors(recordings):
     assert "load" in events
     worker, _ = run(count=2)
     assert worker.cache_misses == 2
+
+
+def test_main_model_preprocessing_invalidates_cache(recordings):
+    _, _, run = recordings
+    first, _ = run(count=4)
+    options = first.frame_cache.config.inference["hawkears_preprocessing"]
+    assert options == {"audio_overrides": {"top_db": 60}, "alternate_channel_model": 3}
+    repeat, _ = run(count=4)
+    assert repeat.cache_hits == 2
+    for overrides, expected in (
+        ({"count": 4, "top_db": 80}, 3),
+        ({"count": 4, "choose_channel": False}, None),
+        ({"count": 3}, None),
+    ):
+        changed, _ = run(**overrides)
+        assert changed.cache_misses == 2
+        options = changed.frame_cache.config.inference["hawkears_preprocessing"]
+        assert options["alternate_channel_model"] == expected
 
 
 def test_mixed_hits_and_recovery(recordings):
@@ -270,6 +296,27 @@ def test_low_band_cache_requires_hawkears(tmp_path, monkeypatch, include_hawkear
     monkeypatch.setattr(inference_cache, "_models", lambda *args: [])
     monkeypatch.setattr(inference_cache, "load_auxiliary_config", lambda *a, **kw: {})
     cache = inference_cache.create_cache(worker, tmp_path, 0)
+    assert ("hawkears_preprocessing" in cache.config.inference) is include_hawkears
     assert bool(cache.config.low_band_codes) is include_hawkears
     assert ("low_band" in cache.config.checkpoints) is include_hawkears
     assert ("low_band" in cache.config.inference) is include_hawkears
+
+
+@pytest.mark.parametrize("count, split", [(4, True), (2, False)])
+def test_lazy_low_band_uses_same_preferred_channel(monkeypatch, count, split):
+    from unittest.mock import Mock
+    from hawkears.core.frame_cache import FrameData
+    from hawkears.heuristics.canada import main
+
+    audio = Mock()
+    monkeypatch.setattr(main, "Audio", lambda cfg: audio)
+    manager = main.CanadaHeuristicsManager.__new__(main.CanadaHeuristicsManager)
+    manager.cfg = HawkEarsBaseConfig()
+    manager.cfg.infer.max_models = count
+    manager.cfg.audio.choose_channel = True
+    manager.low_band = Mock(enabled=True)
+    data = FrameData(np.zeros((2, 2)), 0.5)
+    assert manager.populate_low_band(data, "test.wav", 0, None, True)
+    audio.load.assert_called_once_with("test.wav", keep_alternate=split)
+    assert audio.alternate is None
+    manager.low_band.cache_scores.assert_called_once_with("test.wav", 0, audio)

@@ -29,7 +29,7 @@ from hawkears.core.analysis_result import (
 )
 from hawkears.core.occurrence_manager import OccurrenceManager
 from hawkears.core.raven import write_raven_selection_table
-from hawkears.core.worker_models import Predictor, WorkerModelCache
+from hawkears.core.worker_models import Predictor, WorkerModelCache, main_model_options
 from hawkears.heuristics.base import HeuristicsManager
 from hawkears.core.model_modes import (
     calibration,
@@ -334,7 +334,11 @@ class Analyzer:
             nonlocal predictor, labeler, projection, weights, first_frame
             nonlocal external, mappings, decode_errors, codes, initialized
             predictor = (
-                Predictor(self.cfg.misc.ckpt_folder, cfg=self.cfg)
+                Predictor(
+                    self.cfg.misc.ckpt_folder,
+                    cfg=self.cfg,
+                    **main_model_options(self.cfg),
+                )
                 if "hawkears" in self.model_families
                 else None
             )
@@ -850,6 +854,7 @@ class Analyzer:
             ]
             metadata["audio"] = cfg_to_pure(self.cfg.audio)
         if "hawkears" in self.model_families:
+            metadata["hawkears_preprocessing"] = main_model_options(self.cfg)
             metadata["hawkears_platt"] = dict(
                 zip(("slope", "intercept", "epsilon"), self._hawk_platt)
             )

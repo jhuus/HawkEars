@@ -13,6 +13,7 @@ from hawkears.core.frame_cache import (
     checkpoint_identity,
     _digest,
 )
+from hawkears.core.worker_models import main_model_options
 
 
 def _models(directory, count, backend):
@@ -65,6 +66,7 @@ def create_cache(analyzer, root, start_seconds):
     }
     count = 0
     if "hawkears" in families:
+        inference["hawkears_preprocessing"] = main_model_options(cfg)
         count = cfg.infer.max_models or 0
         checkpoints["hawkears"] = _models(cfg.misc.ckpt_folder, count, backend)
         calibration["hawkears"] = analyzer._hawk_platt
