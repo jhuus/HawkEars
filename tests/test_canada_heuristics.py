@@ -50,3 +50,54 @@ def test_geographic_transfer_cannot_discard_selected_source():
     mgr.class_mgr.class_info_by_index(0).name = "Custom"
     raw = np.array([[0.91, 0.02]])
     np.testing.assert_array_equal(mgr.adjusted_scores("test.wav", raw, 0), raw)
+
+
+def test_wtsp_preserves_harris_sparrow_and_unrelated_hawk_calls():
+    mgr = manager("HASP", "BWHA", "WTSP", include=["HASP", "BWHA"])
+    raw = np.zeros((30, 3))
+    raw[:4] = [0.78, 0.82, 0.56]
+    raw[-1, 1] = 0.77
+    result = mgr.adjusted_scores("test", raw, 0)
+    np.testing.assert_array_equal(result[:, 0], raw[:, 0])
+    assert not result[:4, 1].any()
+    assert result[-1, 1] == 0.77
+    raw[0, 1] = 0.90
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
+
+
+def test_varied_thrush_requires_strong_local_wtsp_evidence():
+    mgr = manager("VATH", "WTSP")
+    raw = np.zeros((60, 2))
+    raw[0] = [0.78, 0.89]
+    raw[24] = [0.78, 0.91]
+    raw[49] = [0.88, 0.91]
+    result = mgr.adjusted_scores("test", raw, 0)
+    np.testing.assert_array_equal(result[[0, 24, 49], 0], [0.78, 0, 0.88])
+
+
+def test_peepers_require_five_seconds_of_local_evidence():
+    mgr = manager("SWTH", "FROG-PEEP")
+    raw = np.zeros((100, 2))
+    raw[[0, 90], 0] = 0.8
+    raw[:19, 1] = 0.7
+    np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
+    raw[19, 1] = 0.7
+    np.testing.assert_array_equal(
+        mgr.adjusted_scores("test", raw, 0)[[0, 90], 0], [0, 0.8]
+    )
+
+
+def test_external_modes_bypass_hawkears_acoustic_rules():
+    for mode in ("bc", "bn", "he+bc", "he+bn", "bc+bn", "he+bn+bc"):
+        mgr = manager("WTSP", "HASP", "VATH", "BWHA", "SWTH", "FROG-PEEP", mode=mode)
+        raw = np.tile([0.99, 0.8, 0.8, 0.8, 0.8, 0.8], (20, 1))
+        np.testing.assert_array_equal(mgr.adjusted_scores("test", raw, 0), raw)
+
+
+def test_bairds_sparrow_spares_sustained_pipit_runs():
+    mgr = manager("BAIS", "SPPI")
+    raw = np.tile([0.97, 0.75], (8, 1))
+    raw[3, 1] = 0
+    result = mgr.adjusted_scores("test", raw, 0)
+    np.testing.assert_array_equal(result[:3, 1], 0.75 * 0.75)
+    np.testing.assert_array_equal(result[4:, 1], 0.75)

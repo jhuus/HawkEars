@@ -8,6 +8,7 @@ from . import rules
 class WeakDetectionHeuristics:
     def __init__(self, cfg, class_mgr):
         self.pairs = []
+        self.protected_runs = {}
         self.anhu = None
         if not rules.hawkears_only(cfg):
             return
@@ -26,6 +27,11 @@ class WeakDetectionHeuristics:
                 info = lookup(code)
                 if info is not None and info.include:
                     indexes.append(info.index)
+                    seconds = rules.PROTECTED_RUN_SECONDS.get((source, code))
+                    if seconds is not None:
+                        self.protected_runs[other.index, info.index] = round(
+                            seconds * cfg.train.sed_fps
+                        )
             if indexes:
                 self.pairs.append((other.index, indexes))
 
@@ -71,7 +77,10 @@ class WeakDetectionHeuristics:
 
                 # Preserve independent calls elsewhere in the recording.
                 edges = np.flatnonzero(np.diff(active, prepend=False, append=False))
+                protect = self.protected_runs.get((source, index))
                 for start, end in edges.reshape(-1, 2):
+                    if protect is not None and end - start >= protect:
+                        continue
                     if dominant[start:end].mean() >= rules.MIN_DOMINANT_FRACTION:
                         discounts.setdefault(index, set()).add((start, end))
 

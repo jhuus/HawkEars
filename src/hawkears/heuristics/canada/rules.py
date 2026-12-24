@@ -106,3 +106,13 @@ LOCATION_PAIRS = {
     "YBSA": ("RBSA", "RNSA"),
     "YTWA": ("SWSP",),
 }
+
+# Independent runs of this duration survive the indicated directional discount.
+PROTECTED_RUN_SECONDS = {("BAIS", "SPPI"): 1.0}
+
+ACOUSTIC_FLOOR = 0.50
+WTSP_RADIUS_SECONDS = 1.25
+WTSP_MIN_OVERLAP = 0.50
+WTSP_INDEPENDENT_SECONDS = 6
+PEEPER_RADIUS_SECONDS = 15
+PEEPER_MIN_SECONDS = 5

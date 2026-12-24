@@ -11,7 +11,7 @@ from hawkears.core.class_manager import ClassManager
 from hawkears.core.config import HawkEarsBaseConfig
 from hawkears.core.occurrence_manager import OccurrenceManager
 
-from .rules import LOCATION_PAIRS
+from . import rules
 
 
 class SoundAlikeHeuristics:
@@ -31,60 +31,18 @@ class SoundAlikeHeuristics:
         self.class_mgr = class_mgr
         self.occur_mgr = occur_mgr
 
-        # Location-independent cases
-        self.min_score = 0.5  # compare frames with scores >= this
-
-        # frame_distance: max distance to check for high soundalike scores
-        # max_independent: treat as valid if >= this many independent frames
-        # min_coverage: treat as soundalike if it overlaps by this much or more
-        # min_soundalike: if min_coverage is 0, treat as soundalike if soundalike
-        # has at least this many frames within frame_distance
-        self.no_location = {
-            # BWHA/WTSP is based on overlap
-            "BWHA": [
-                SN(
-                    soundalike="WTSP",
-                    frame_distance=5,
-                    min_coverage=0.5,
-                    max_independent=24,
-                    min_soundalike=0,
-                    enabled=True,
-                )
-            ],
-            # HASP/WTSP is based on overlap
-            "HASP": [
-                SN(
-                    soundalike="WTSP",
-                    frame_distance=5,
-                    min_coverage=0.5,
-                    max_independent=24,
-                    min_soundalike=0,
-                    enabled=True,
-                )
-            ],
-            # SWTH/FROG-PEEP is not based on overlap, so min_soundalike applies
-            "SWTH": [
-                SN(
-                    soundalike="FROG-PEEP",
-                    frame_distance=60,
-                    min_coverage=0,
-                    max_independent=0,  # ignored when min_coverage=0
-                    min_soundalike=20,
-                    enabled=True,
-                )
-            ],
-            # BWHA/WTSP is based on overlap
-            "VATH": [
-                SN(
-                    soundalike="WTSP",
-                    frame_distance=5,
-                    min_coverage=0.5,
-                    max_independent=24,
-                    min_soundalike=0,
-                    enabled=True,
-                )
-            ],
-        }
+        self.fps = cfg.train.sed_fps
+        self.targets = {}
+        if rules.hawkears_only(cfg):
+            for target, source in (
+                ("BWHA", "WTSP"),
+                ("VATH", "WTSP"),
+                ("SWTH", "FROG-PEEP"),
+            ):
+                bird = class_mgr.class_info_by_code(target)
+                competitor = class_mgr.class_info_by_code(source)
+                if bird is not None and bird.include and competitor is not None:
+                    self.targets[target] = (bird.index, competitor.index)
 
         # Location-dependent cases. If the "key" species is rare and
         # the soundalike is common, occurrences of the key species will be
@@ -93,12 +51,8 @@ class SoundAlikeHeuristics:
         self.min_common = 0.01  # soundalike species occurrence > this?
         self.with_location = {
             code: [SN(soundalike=other, enabled=True) for other in others]
-            for code, others in LOCATION_PAIRS.items()
+            for code, others in rules.LOCATION_PAIRS.items()
         }
-
-        for code, defns in self.no_location.items():
-            for defn in defns:
-                self._check_definition(code, defn)
 
         for code, defns in self.with_location.items():
             for defn in defns:
@@ -120,92 +74,47 @@ class SoundAlikeHeuristics:
             defn.enabled = False
 
     def acoustic(self, frame_map):
-        """
-        Handle cases where one species is frequently mistaken for another, without location/date processing.
-        For example, a fragment of a White-throated Sparrow song is sometimes mistaken for a Broad-winged Hawk.
-        If high-scoring WTSP frames overlap sufficiently with high-scoring BWHA frames, set all BWHA scores
-        to zero.
-        """
-        inference_min_score = self.cfg.infer.min_score
-        for code, defns in self.no_location.items():
-            for defn in defns:
-                if not defn.enabled:
-                    continue
+        """Only remove locally explained evidence. A separate call can survive."""
+        for code, (index, source) in self.targets.items():
+            scores = frame_map[:, index]
+            peak = scores.max()
+            if peak < max(self.cfg.infer.min_score, rules.ACOUSTIC_FLOOR):
+                continue
+            other = frame_map[:, source]
+            if code == "SWTH":
+                self._peepers(scores, other)
+                continue
 
-                info = self.class_mgr.class_info_by_code(code)
-                if not info.include:
-                    continue  # omitted from output anyway
+            if peak >= rules.STRONG or other.max() < rules.ACOUSTIC_FLOOR:
+                continue
+            radius = round(rules.WTSP_RADIUS_SECONDS * self.fps)
+            near = maximum_filter1d(other, 2 * radius + 1, mode="constant")
+            active = scores >= rules.ACOUSTIC_FLOOR
+            covered = active & (near >= rules.ACOUSTIC_FLOOR)
+            if (
+                np.count_nonzero(active & ~covered)
+                >= rules.WTSP_INDEPENDENT_SECONDS * self.fps
+            ):
+                continue
+            if covered.sum() < rules.WTSP_MIN_OVERLAP * active.sum():
+                continue
+            if code == "VATH":
+                # WTSP must also win locally. The hawk confusion often has
+                # lower WTSP scores, so only the overlap test applies there.
+                covered &= (near >= rules.STRONG) & (
+                    near >= scores + rules.DOMINANCE_MARGIN
+                )
+            scores[covered] = 0
 
-                class_idx = info.index
-                class_scores = frame_map[:, class_idx]
-                class_max = class_scores.max()
-                if class_max < inference_min_score or class_max < self.min_score:
-                    continue  # nothing to do
-                soundalike_idx = self.class_mgr.class_info_by_code(
-                    defn.soundalike
-                ).index
-                soundalike_scores = frame_map[:, soundalike_idx]
-                if soundalike_scores.max() < self.min_score:
-                    continue  # nothing to do
-
-                if defn.min_coverage > 0:
-                    # Check soundalike based on overlap, so spread
-                    # high soundalike scores to adjacent frames
-                    soundalike_scores = maximum_filter1d(
-                        soundalike_scores,
-                        size=2 * defn.frame_distance + 1,
-                        mode="constant",
-                    )
-
-                    # Skip if enough high scores where there is no soundalike
-                    class_mask = class_scores >= self.min_score
-                    soundalike_mask = soundalike_scores >= self.min_score
-                    independent = class_mask & ~soundalike_mask
-                    if independent.sum() >= defn.max_independent:
-                        continue
-
-                    # Calculate proportion of high class frames that overlap with high soundalike frames
-                    covered = class_mask & soundalike_mask
-                    class_sum = class_mask.sum()
-                    if class_sum == 0:
-                        continue  # avoid divide-by-zero
-                    coverage = covered.sum() / class_sum
-
-                    # If soundalike is sufficiently overlapping, zero out the class scores
-                    if coverage >= defn.min_coverage:
-                        frame_map[:, class_idx] = 0.0
-                else:
-                    # Check soundalike based on score count, so skip
-                    # if not enough high soundalike scores globally
-                    soundalike_high = soundalike_scores >= self.min_score
-                    if soundalike_high.sum() < defn.min_soundalike:
-                        continue
-
-                    # For each frame, count soundalike frames above threshold
-                    # within frame_distance. That is, every entry of soundalike_count
-                    # gives the number of soundalike frames above the threshold
-                    # within frame distance of that location.
-                    window = 2 * defn.frame_distance + 1
-                    n = len(soundalike_high)
-                    full_count = np.convolve(
-                        soundalike_high.astype(np.float64),
-                        np.ones(window),
-                        mode="full",
-                    )
-                    soundalike_count = full_count[
-                        defn.frame_distance : defn.frame_distance + n
-                    ]
-
-                    # soundalike_mask will be True for every entry where there
-                    # are "too many" soundalike frames above the
-                    # threshold within the defined distance
-                    soundalike_mask = soundalike_count >= defn.min_soundalike
-
-                    # Zero out any class scores with too many nearby soundalikes
-                    class_mask = class_scores >= self.min_score
-                    covered = class_mask & soundalike_mask
-                    if covered.sum() > 0:
-                        frame_map[covered, class_idx] = 0.0
+    def _peepers(self, scores, other):
+        high = other >= rules.ACOUSTIC_FLOOR
+        minimum = round(rules.PEEPER_MIN_SECONDS * self.fps)
+        if high.sum() < minimum:
+            return
+        radius = round(rules.PEEPER_RADIUS_SECONDS * self.fps)
+        counts = np.convolve(high, np.ones(2 * radius + 1), mode="full")
+        nearby = counts[radius : radius + len(scores)] >= minimum
+        scores[nearby & (scores >= rules.ACOUSTIC_FLOOR)] = 0
 
     def geographic(self, frame_map, recording_path, coverage=None):
         """
