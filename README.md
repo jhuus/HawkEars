@@ -55,6 +55,10 @@ HawkEars is distributed under the terms of the [MIT](https://spdx.org/licenses/M
 
 BirdCODE attribution and full license texts are provided in the [third-party notices](install/canada/data/licenses/THIRD-PARTY-NOTICES.md). They are also included in the installed data and BirdCODE checkpoint archive.
 
+The Canadian bird community tables are derived from checklists contributed by eBird participants and provided by the Cornell Lab of Ornithology. The [eBird Terms of Use](install/canada/data/community-v1/terms_of_use.txt) apply to these tables. Include those terms with any redistribution. Commercial use requires prior written permission from the Cornell Lab of Ornithology.
+
+eBird Basic Dataset. Version: EBD_relSep-2024. Cornell Lab of Ornithology, Ithaca, New York. Sep 2024.
+
 ## Installation
 
 HawkEars can use a [CUDA-compatible NVIDIA GPU](https://developer.nvidia.com/cuda/gpus) with a CUDA-enabled PyTorch installation, or Apple Metal acceleration on Apple silicon Macs such as those with M3 or M4 chips. For CPU-based inference in a pip installation, you can install OpenVINO with `pip install openvino` to improve performance.
@@ -290,6 +294,14 @@ By default, labels are generated for birds only. This is because amphibians, mam
 In Canada scope, HawkEars uses location and date to filter species whose occurrence falls below `min_occurrence` (default 0.0002). With a location and no usable date, it uses the maximum occurrence over the year. Species without occurrence coverage pass through. Location never changes a detection to another species. When `save_rarities` is enabled, the separate rarity output keeps each filtered species and its score before location filtering. See the [command-line options](#command-line-options) for ways to supply locations and dates.
 
 In Canada scope, HawkEars-only runs apply acoustic corrections to weak soundalikes and species-specific score adjustments. A species with at least 24 frames above 0.85 can receive a boost within 15 seconds of those frames. BirdNET, BirdCODE and combined modes skip those adjustments. The optional low-band classifier and occurrence filter are independent. Cached scores and raw frame exports are unchanged.
+
+When local occurrence filtering is unavailable or disabled, Canada-scope HawkEars-only runs also check the bird community. These checks use the bundled tables offline and run again on cache hits.
+
+* Within each minute, up to three strongly detected birds can lower a weak, unlikely identification. Each companion needs strong evidence outside the candidate’s vocalization. Birds excluded from output can still provide this evidence.
+* A recording date from metadata, settings or a recognizable filename lets seasonal evidence protect a plausible visitor. Without a date, the annual evidence must be stronger.
+* For selected soundalikes, such as sapsuckers, two or more independent companions must agree on the preferred species. That species must already meet the detection threshold over at least 75% of the competing event. Separate calls can survive. No ID is created from checklist evidence alone.
+
+For example, repeated Eastern Bluebird and Indigo Bunting detections can help resolve simultaneous Yellow-bellied and Red-naped Sapsucker predictions. A Red-naped prediction alone cannot create a Yellow-bellied detection.
 
 ### Specifying Ensemble Size
 

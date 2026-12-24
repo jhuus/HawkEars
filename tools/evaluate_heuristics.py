@@ -4,7 +4,7 @@ One row per annotated interval, or an empty class for an explicit negative.
 Only recordings in the CSV are scored. Report matched intervals and species
 minutes before label merging. Unmarked minutes can include background birds.
 Use the same data root and model mode as the frame export. This tool isolates
-the acoustic rules and score adjustments from low-band and location filtering.
+acoustic adjustments and community checks from low-band and location filtering.
 """
 
 import argparse
@@ -68,7 +68,7 @@ def evaluate(args):
                 intervals.append(
                     (info.index, float(row["start_time"]), float(row["end_time"]))
                 )
-    totals = {"raw": Counter(), "adjusted": Counter()}
+    totals = {"raw": Counter(), "acoustic": Counter(), "adjusted": Counter()}
     for recording, intervals in annotations.items():
         path = args.frames / (recording + "_frames.npz")
         with np.load(path) as data:
@@ -77,8 +77,17 @@ def evaluate(args):
                 raise ValueError(f"Model codes or frame rate mismatch for {path}")
             raw = data["scores"]
             coverage = data["coverage"] if "coverage" in data else None
-        adjusted = manager.adjusted_scores(recording, raw, 0, coverage)
-        for key, scores in (("raw", raw), ("adjusted", adjusted)):
+        acoustic = raw.copy()
+        evidence = manager.community.observe(recording, raw, coverage)
+        if len(raw):
+            manager.process_acoustic(recording, acoustic, 0)
+        adjusted = acoustic.copy()
+        manager.community.apply(recording, adjusted, evidence)
+        for key, scores in (
+            ("raw", raw),
+            ("acoustic", acoustic),
+            ("adjusted", adjusted),
+        ):
             totals[key].update(
                 measure(scores, intervals, cfg.train.sed_fps, args.threshold, selected)
             )

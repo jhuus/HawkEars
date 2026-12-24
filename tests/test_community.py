@@ -191,3 +191,20 @@ def test_review_alternative_never_promotes_a_score(caplog):
     assert "review only RNSA" in caplog.text
     np.testing.assert_array_equal(result[:, 2], raw[:, 2])
     assert (result <= raw).all()
+
+
+def test_cached_low_band_evidence_precedes_community_decisions():
+    mgr = manager(("RUGR", "ANHU"))
+    raw = clip()
+    low = raw[:, :1].copy()
+    raw[:, 0] = 0
+    mgr.low_band.enabled = True
+    mgr.low_band.cache_indexes = [0]
+    mgr.low_band.class_indexes = [(0, 0, 0.8)]
+    result = mgr.process_cached("x", FrameData(raw, 22, low_band=low), 0)
+    merged = clip()
+    mgr.process_remaining("x", merged, 0, None)
+    np.testing.assert_array_equal(result, merged)
+    assert result[37, 1] < 0.7
+    assert not raw[:, 0].any()
+    np.testing.assert_array_equal(low, clip()[:, :1])

@@ -6,6 +6,7 @@ from datetime import date
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from . import rules
 from .resolution import SoundAlikeResolver
 
 logger = logging.getLogger(__name__)
+_table_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -87,7 +89,9 @@ class CommunityHeuristics:
         self.enabled = False
         if not rules.hawkears_only(cfg):
             return
-        self.tables = load_tables()
+        # lru_cache alone can unzip a separate copy per simultaneous first call.
+        with _table_lock:
+            self.tables = load_tables()
         ids = {code: i for i, code in enumerate(self.tables.codes)}
         self.codes = tuple(i.model_code for i in classes.all_classes())
         self.lookup = np.array([ids.get(c, -1) for c in self.codes])

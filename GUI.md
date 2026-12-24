@@ -80,7 +80,9 @@ Use **Install BirdNET** or **Install BirdCODE** for missing model files. BirdCOD
 
 Global BirdCODE needs the full 9,422-label checkpoint. A regional checkpoint alone works only in Canada / Northern USA scope. Install the full model before resuming a global BirdCODE run.
 
-In Canada / Northern USA scope, location and date information enables geographic occurrence filtering and location-specific heuristics. You can provide one location for all recordings using coordinates or an eBird region, or use a CSV file with per-recording values. The CSV file must include `filename`, `latitude`, `longitude` and `recording_date` columns.
+In Canada / Northern USA scope, location and date information enables geographic occurrence filtering. You can provide one location for all recordings using coordinates or an eBird region, or use a CSV file with per-recording values. The CSV file must include `filename`, `latitude`, `longitude` and `recording_date` columns.
+
+Without active local occurrence filtering, HawkEars-only runs use [bird community checks](README.md#location-and-date-processing) automatically. Strong companion birds can help discount unlikely identifications or resolve overlapping soundalikes. The checks use local data and work with existing frame caches. Global and combined model runs skip them.
 
 If you click **Cancel** during an analysis run, recordings already in progress will finish and their detections will be saved, but no additional recordings will be started.
 
