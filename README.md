@@ -155,6 +155,12 @@ if you have also installed BirdCODE. See the
 [BirdNET model guide](region-data/canada/README.md#birdnet-preview-31) for
 model and attribution details.
 
+Use `--bn-overlap` to set the overlap between three-second BirdNET inputs to
+0, 0.5, 1.0 (default) or 1.5 seconds. Smaller overlaps speed up analysis but
+may reduce accuracy. This applies to BirdNET alone and in combinations.
+For example, `hawkears analyze recordings --model-mode bn --bn-overlap 0.5`
+uses a 2.5-second step between inputs.
+
 ### Launching the GUI
 
 You can launch the GUI from the command-line on Windows, macOS or Linux as follows:

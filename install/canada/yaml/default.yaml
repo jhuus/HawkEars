@@ -32,7 +32,7 @@ hawkears:
   birdcode_platt_intercept: 2.2004
   birdcode_platt_epsilon: 1.0e-7
   # Global BirdNET calibration
-  birdnet_overlap_seconds: 1.5
+  birdnet_overlap_seconds: 1.0
   birdnet_platt_slope: 1.6491
   birdnet_platt_intercept: 1.2475
   birdnet_platt_epsilon: 1.0e-7

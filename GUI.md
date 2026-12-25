@@ -59,6 +59,7 @@ The Analyze page provides the main inference settings:
 * **Minimum score** excludes detections below the specified score.
 * **Songs only** is available in Canada / Northern USA projects and starts unchecked. In **Project → Edit species**, the **Songs only** column marks the 162 supported birds with **Yes**. The filter suppresses calls for these birds and leaves other species unchanged. Retained frames keep their original confidence. The project saves this option, and resumed runs use their original setting.
 * **Models** selects HawkEars, BirdCODE, BirdNET or any combination of the three.
+* **BirdNET overlap** sets the overlap between three-second BirdNET inputs to 0, 0.5, 1.0 (default) or 1.5 seconds. Smaller overlaps speed up analysis but may reduce accuracy. This setting is available whenever the selected models include BirdNET.
 * **HawkEars models** selects one to four networks when HawkEars is included. More models generally improve accuracy but take longer.
 * **Worker threads** controls how many recordings are processed at the same time. Increasing this value can improve throughput, but also increases memory use.
 * **Label format** selects variable-length or fixed-length labels.

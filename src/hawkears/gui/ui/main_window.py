@@ -87,6 +87,7 @@ from PySide6.QtWidgets import (
 from britekit.core import util
 from hawkears import __version__
 from hawkears.core.app_paths import ApplicationPaths, resolve_application_paths
+from hawkears.core.config import BN_OVERLAPS, DEFAULT_BN_OVERLAP
 from hawkears.core.config_loader import get_config
 from hawkears.core.model_modes import parse_model_mode
 from hawkears.gui.services.model_coverage import check_models
@@ -694,6 +695,20 @@ class AnalysisPage(QWidget):
         self.songs_only_checkbox.toggled.connect(self._emit_settings)
         form.addRow("", self.songs_only_checkbox)
         form.addRow(self.tr("HawkEars models"), self.models)
+        self.bn_overlap = QComboBox()
+        for seconds in BN_OVERLAPS:
+            self.bn_overlap.addItem(
+                self.tr("%1 s").replace("%1", str(seconds)), seconds
+            )
+        self.bn_overlap.setCurrentIndex(self.bn_overlap.findData(DEFAULT_BN_OVERLAP))
+        self.bn_overlap.setToolTip(
+            self.tr(
+                "Overlap between three-second BirdNET inputs. Smaller values "
+                "speed up analysis but may reduce accuracy."
+            )
+        )
+        self.bn_overlap_label = QLabel(self.tr("BirdNET overlap"))
+        form.addRow(self.bn_overlap_label, self.bn_overlap)
         form.addRow(self.tr("Worker threads"), self.threads)
         form.addRow(self.tr("Label format"), self.output)
         self.segment_length_label = QLabel(self.tr("Fixed segment length"))
@@ -720,6 +735,7 @@ class AnalysisPage(QWidget):
             self.threshold,
             self.model_mode,
             self.models,
+            self.bn_overlap,
             self.threads,
             self.output,
             self.segment_length,
@@ -857,6 +873,7 @@ class AnalysisPage(QWidget):
         self._update_model_controls()
         self.threshold.valueChanged.connect(self._threshold_changed)
         self.models.valueChanged.connect(self._model_mode_changed)
+        self.bn_overlap.currentIndexChanged.connect(self._emit_settings)
         self.threads.valueChanged.connect(self._emit_settings)
         self.output.currentIndexChanged.connect(self._label_format_changed)
         self.segment_length.valueChanged.connect(self._emit_settings)
@@ -885,6 +902,12 @@ class AnalysisPage(QWidget):
         self.models.setValue(int(settings.get("max_models", defaults["max_models"])))
         index = self.model_mode.findData(settings.get("model_mode", "hawkears"))
         self.model_mode.setCurrentIndex(max(index, 0))
+        overlap = settings.get("bn_overlap", DEFAULT_BN_OVERLAP)
+        self.bn_overlap.setCurrentIndex(
+            self.bn_overlap.findData(
+                overlap if overlap in BN_OVERLAPS else DEFAULT_BN_OVERLAP
+            )
+        )
         self.threads.setValue(int(settings.get("num_threads", defaults["num_threads"])))
         segment_len = settings.get("segment_len", defaults["segment_len"])
         self.output.setCurrentIndex(1 if segment_len is not None else 0)
@@ -971,6 +994,7 @@ class AnalysisPage(QWidget):
             "songs_only": self.songs_only_checkbox.isChecked(),
             "max_models": self.models.value(),
             "model_mode": self.model_mode.currentData(),
+            "bn_overlap": self.bn_overlap.currentData(),
             "num_threads": self.threads.value(),
             "segment_len": self.segment_length.value() if fixed_length else None,
             "max_label_length": (maximum if not fixed_length and maximum > 0 else None),
@@ -1137,6 +1161,8 @@ class AnalysisPage(QWidget):
         families = parse_model_mode(mode)
         uses_hawkears = "hawkears" in families
         self.models.setEnabled(self._editable and uses_hawkears)
+        self.bn_overlap.setEnabled(self._editable and "birdnet" in families)
+        self.bn_overlap_label.setEnabled(self._editable and "birdnet" in families)
         device_name = self._device_name
         if self._uses_cpu_openvino and families != ("hawkears",):
             device_name = (

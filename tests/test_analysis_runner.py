@@ -440,6 +440,7 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
             "min_score": 0.7,
             "num_threads": 3,
             "model_mode": "birdcode+birdnet",
+            "bn_overlap": 0.0,
             "songs_only": True,
         },
     )
@@ -493,6 +494,7 @@ def test_failed_run_checkpoints_completed_recordings_and_resumes_remaining(
     assert resume_arguments["songs_only"] is True
     assert resume_arguments["min_score"] == 0.7
     assert resume_arguments["model_mode"] == "birdcode+birdnet"
+    assert resume_arguments["bn_overlap"] == 0.0
     assert resume_arguments["num_threads"] == 1
     assert completed == [(1, 2)]
     assert database.analysis.latest_resumable_run() is None

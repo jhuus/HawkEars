@@ -14,6 +14,10 @@ or cfg.misc.field.
 """
 
 
+BN_OVERLAPS = (0.0, 0.5, 1.0, 1.5)
+DEFAULT_BN_OVERLAP = 1.0
+
+
 @dataclass
 class HawkEarsConfig:
     # Parameters related to location and date
@@ -50,7 +54,7 @@ class HawkEarsConfig:
     birdnet_checkpoint: str = "data/ckpt-birdnet"
     birdnet_mapping_file: str = "data/birdnet-mapping.json"
     birdnet_batch_size: int = 1
-    birdnet_overlap_seconds: float = 1.5
+    birdnet_overlap_seconds: float = DEFAULT_BN_OVERLAP
     class_catalog: str = "data/classes.csv"
 
     # Regional calibration of mapped BirdCODE probabilities. Slope 1 and

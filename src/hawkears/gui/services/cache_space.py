@@ -61,9 +61,11 @@ def clear_cache(root):
             directory.rmdir()
 
 
-def _cache_for_project(root, data_root, scope, mode, models):
+def _cache_for_project(root, data_root, scope, mode, models, bn_overlap=None):
     cfg = deepcopy(get_config(data_root=data_root))
     cfg.hawkears.model_mode = mode
+    if bn_overlap is not None:
+        cfg.hawkears.birdnet_overlap_seconds = bn_overlap
     cfg.infer.max_models = models
     if scope == "global":
         cfg.hawkears.low_band_classifier = False
@@ -124,6 +126,7 @@ class CacheEstimate:
                 self.settings["scope"],
                 self.settings["model_mode"],
                 self.settings["max_models"],
+                self.settings.get("bn_overlap"),
             )
         cfg = self.cache.config
         # Float32 probabilities, frame mask and optional class coverage mask.

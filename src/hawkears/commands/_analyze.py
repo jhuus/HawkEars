@@ -19,6 +19,7 @@ from britekit.core.exceptions import InferenceError
 from britekit.core import util
 from britekit.core.util import cli_help_from_doc
 
+from hawkears.core.config import BN_OVERLAPS
 from hawkears.core.config_loader import get_config
 from hawkears.core.analysis_result import (
     AnalysisProgress,
@@ -28,6 +29,12 @@ from hawkears.core.analysis_result import (
 )
 
 _BIRDCODE_STARTUP_LOGGERS = {"gcsfs", "avex.io", "avex.models.utils.registry"}
+
+
+def _validate_bn_overlap(ctx, param, value):
+    if value is not None and value not in BN_OVERLAPS:
+        raise click.BadParameter("Choose 0, 0.5, 1.0 or 1.5 seconds.")
+    return value
 
 
 def _validate_model_mode(ctx, param, value):
@@ -92,6 +99,7 @@ def analyze(
     max_label_length: Optional[float] = None,
     min_label_length: Optional[float] = None,
     model_mode: Optional[str] = None,
+    bn_overlap: Optional[float] = None,
     scope: str = "canada",
     return_results: bool = False,
     progress_callback: Optional[Callable[[AnalysisProgress], None]] = None,
@@ -172,6 +180,7 @@ def analyze(
       current-directory discovery is retained.
     - skip_unreadable: Log and skip recordings that fail to decode.
     - scope: Use the Canadian catalog or the full global BirdNET catalog.
+    - bn_overlap: Override the BirdNET input overlap in seconds.
     - model_mode: Select HawkEars, BirdCODE, BirdNET, or a combination of model families.
     """
 
@@ -191,6 +200,8 @@ def analyze(
             raise ValueError("--songs-only cannot filter raw --top previews.")
         if model_mode is not None:
             cfg.hawkears.model_mode = model_mode
+        if bn_overlap is not None:
+            cfg.hawkears.birdnet_overlap_seconds = bn_overlap
         families = parse_model_mode(cfg.hawkears.model_mode)
         uses_hawkears = "hawkears" in families
 
@@ -583,6 +594,13 @@ def analyze(
     help="Select the Canadian catalog or the full BirdNET catalog independently of model mode.",
 )
 @click.option(
+    "--bn-overlap",
+    type=float,
+    metavar="[0|0.5|1.0|1.5]",
+    callback=_validate_bn_overlap,
+    help="Overlap between three-second BirdNET inputs in seconds (default 1.0).",
+)
+@click.option(
     "--model-mode",
     callback=_validate_model_mode,
     help=(
@@ -657,6 +675,7 @@ def _analyze_cmd(
     min_label_length: Optional[float],
     max_models: Optional[int],
     model_mode: Optional[str],
+    bn_overlap: Optional[float],
     scope: str,
     label_field: Optional[str],
     recurse: bool,
@@ -731,6 +750,7 @@ def _analyze_cmd(
             max_label_length=max_label_length,
             min_label_length=min_label_length,
             model_mode=model_mode,
+            bn_overlap=bn_overlap,
             scope=scope,
             songs_only=songs_only,
             cache=cache,

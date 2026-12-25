@@ -87,6 +87,25 @@ def test_analyze_second_ctrl_c_aborts_immediately(tmp_path, monkeypatch):
     assert installed_handlers[-1] is previous_handler
 
 
+def test_bn_overlap_choices(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "hawkears.commands._analyze.analyze",
+        lambda *args, **kwargs: calls.append(kwargs["bn_overlap"]),
+    )
+    runner = CliRunner()
+    args = ["analyze", str(tmp_path), "--model-mode", "bn", "--bn-overlap"]
+    for value in ("0", "0.5", "1.0", "1.5"):
+        result = runner.invoke(cli, [*args, value])
+        assert result.exit_code == 0, result.output
+        assert calls.pop() == float(value)
+    for invalid in ("-0.5", "0.25", "2", "nan"):
+        result = runner.invoke(cli, [*args, invalid])
+        assert result.exit_code == 2
+        assert "--bn-overlap" in result.output
+    assert not calls
+
+
 def test_analyze_accepts_full_model_names_and_abbreviations(tmp_path, monkeypatch):
     def fake_analyze(*args, **kwargs):
         calls.append(parse_model_mode(kwargs["model_mode"]))

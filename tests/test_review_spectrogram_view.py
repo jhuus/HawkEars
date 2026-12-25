@@ -852,6 +852,38 @@ def test_review_short_window_scrolls_without_overlapping_spectrogram():
         app.processEvents()
 
 
+def test_birdnet_overlap_choices_and_restore(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    page = AnalysisPage(ApplicationPaths(tmp_path))
+
+    def configure(settings, editable=True):
+        page.configure(
+            settings,
+            recording_directory=tmp_path,
+            recurse=False,
+            target_species=[],
+            editable=editable,
+        )
+
+    configure({"model_mode": "birdnet"})
+    combo = page.bn_overlap
+    assert [combo.itemData(i) for i in range(combo.count())] == [0, 0.5, 1, 1.5]
+    assert combo.isEnabled() and combo.currentData() == 1.0
+    combo.setCurrentIndex(0)
+    saved = page.current_settings()
+    assert saved["bn_overlap"] == 0
+    configure({})
+    assert not combo.isEnabled() and combo.currentData() == 1.0
+    configure(saved)
+    assert combo.currentData() == 0
+    page.model_mode.setCurrentIndex(page.model_mode.findData("hawkears+birdnet"))
+    assert combo.isEnabled() and combo.currentData() == 0
+    configure(saved, editable=False)
+    assert not combo.isEnabled()
+    page.close()
+    app.processEvents()
+
+
 def test_analysis_page_restores_model_selection_and_offers_missing_install(
     tmp_path, monkeypatch
 ):

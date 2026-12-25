@@ -72,6 +72,7 @@ class CachePanel(QFrame):
             recurse,
             settings.get("scope"),
             settings.get("model_mode"),
+            settings.get("bn_overlap"),
             settings.get("max_models"),
             settings.get("cache"),
             settings.get("songs_only"),

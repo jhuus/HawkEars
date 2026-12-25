@@ -224,6 +224,7 @@ class AnalysisRunner(QObject):
                 ),
                 scope=scope,
                 model_mode=str(self.settings.get("model_mode", "hawkears")),
+                bn_overlap=self._optional_float(self.settings.get("bn_overlap")),
                 label_field="alt_codes" if scope == "global" else "names",
                 recurse=self.recurse,
                 quiet=True,

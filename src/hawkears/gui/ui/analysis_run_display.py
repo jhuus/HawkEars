@@ -134,6 +134,9 @@ def run_details(run: AnalysisRunSummary) -> str:
         "max_models": QCoreApplication.translate(
             "AnalysisRunDisplay", "HawkEars models"
         ),
+        "bn_overlap": QCoreApplication.translate(
+            "AnalysisRunDisplay", "BirdNET overlap (seconds)"
+        ),
         "num_threads": QCoreApplication.translate(
             "AnalysisRunDisplay", "Worker threads"
         ),
@@ -154,13 +157,13 @@ def run_details(run: AnalysisRunSummary) -> str:
         ["", QCoreApplication.translate("AnalysisRunDisplay", "Saved run settings")]
     )
     try:
-        uses_hawkears = "hawkears" in parse_model_mode(
-            str(settings.get("model_mode", "hawkears"))
-        )
+        families = parse_model_mode(str(settings.get("model_mode", "hawkears")))
     except ValueError:
-        uses_hawkears = False
+        families = ()
     for key, value in settings.items():
-        if key == "max_models" and not uses_hawkears:
+        if key == "bn_overlap" and "birdnet" not in families:
+            continue
+        if key == "max_models" and "hawkears" not in families:
             continue
         if key in {"scope", "model_mode", "songs_only"}:
             continue
