@@ -330,7 +330,7 @@ hawkears analyze recordings --cache --songs-only -o song-results
 
 The song detector runs once per recording when a selected, supported bird reaches the minimum score and no valid song scores are cached. Lowering the threshold or adding species can qualify additional recordings. Updating the song model invalidates only its scores.
 
-For each species, a frame must meet the main detection threshold, score higher for song than call, and reach the song threshold (0.50 for most species). HawkEars also keeps the adjacent quarter-second frame on either side if it meets the main threshold. Retained frames keep their original confidence. The filter also applies to rarity labels. Raw `--rtype frames` exports are unchanged, and `--top` cannot be combined with `--songs-only`.
+For each species, a frame must meet the main detection threshold, score higher for song than call, and reach the song threshold (0.50 for most species). HawkEars also keeps the adjacent quarter-second frame on either side if it meets the main threshold. Between two qualifying song frames, HawkEars also keeps up to one second of intervening frames if each meets the main threshold and scores higher for song than call. Retained frames keep their original confidence. The filter also applies to rarity labels. Raw `--rtype frames` exports are unchanged, and `--top` cannot be combined with `--songs-only`.
 
 ## Summarizing Analysis Output
 

@@ -113,11 +113,21 @@ def filter_songs(
         species = frame_map[:, candidates[code]]
         active = species >= min_score
         song, call = scores[:, column].T
-        anchors = active & (song >= threshold) & (song > call)
+        favors_song = active & (song > call)
+        anchors = favors_song & (song >= threshold)
         # Expand from the original anchors only, without wrapping at either end.
         keep = anchors.copy()
         keep[1:] |= anchors[:-1]
         keep[:-1] |= anchors[1:]
+        # Bridge up to one second between anchors if the whole gap still
+        # favors song. One- and two-frame gaps are already covered above.
+        indices = np.flatnonzero(anchors)
+        gaps = np.diff(indices) - 1
+        for size in (3, 4):
+            starts = indices[:-1][gaps == size] + 1
+            if starts.size:
+                gap = starts[:, None] + np.arange(size)
+                keep[gap[favors_song[gap].all(axis=1)]] = True
         species[active & ~keep] = -1.0 if min_score <= 0 else 0.0
 
 

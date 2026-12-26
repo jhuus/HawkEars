@@ -11,14 +11,20 @@ from hawkears.core.config import HawkEarsBaseConfig
 def test_packaged_thresholds():
     thresholds = songs.song_thresholds()
     assert len(thresholds) == 162
-    assert {k: v for k, v in thresholds.items() if v != 0.5} == {
-        "RECR": 0.15,
-        "PUFI": 0.15,
-        "YRWA": 0.2,
-        "YEWA": 0.2,
-        "HOLA": 0.75,
-        "BHGR": 0.8,
+    expected = {
+        0.15: "AMBI PUFI RECR",
+        0.2: "YEWA YRWA",
+        0.25: "AMRE ATSP BAIS BGGN COYE INBU KEWA LOWA MOWA OROR SCTA SUTA WEVI WIWR YTWA",
+        0.3: "ACFL AMRO BAWW BBWA BCCH BLBW BTYW CHSP EABL FISP FOSP NOWA OCWA PIWA PROW RBNU SEWR SOSP WCSP",
+        0.35: "BOBO BRTH CCLO CLSW EAPH HAFL HUVI LEFL SNBU TOSO VEER VGSW WIWA WWCR",
+        0.4: "BHCO BLPW BLRA CAWA GCFL GCKI HOWA NAWA NOCA OVEN SAPH TUTI VIRA WAVI",
+        0.45: "AGOL CSWA DEJU WBNU WOTH",
+        0.55: "MOBL",
+        0.75: "HOLA",
+        0.8: "BHGR",
     }
+    overrides = {code: t for t, codes in expected.items() for code in codes.split()}
+    assert {k: v for k, v in thresholds.items() if v != 0.5} == overrides
 
 
 def test_candidates_require_selection_support_and_detection():
@@ -39,9 +45,7 @@ def evidence(code, pairs):
     return scores
 
 
-@pytest.mark.parametrize(
-    "code", ["ACFL", "RECR", "PUFI", "YRWA", "YEWA", "HOLA", "BHGR"]
-)
+@pytest.mark.parametrize("code", list(songs.song_thresholds()))
 def test_threshold_and_call_veto(code):
     t = songs.song_thresholds()[code]
     scores = evidence(code, [(t, 0), (0, 0), (t, t), (t, t + 0.1), (t - 0.01, 0)])
@@ -58,6 +62,27 @@ def test_expand_only_from_same_frame_species_and_song_matches():
     songs.filter_songs(frames, {"ACFL": 0}, scores, 0.7)
     np.testing.assert_array_equal(frames[:, 0], [0.7, 0.81, 0.95, 0, 0.6, 0, 0])
     np.testing.assert_array_equal(scores, original)
+
+
+@pytest.mark.parametrize("size", [3, 4, 5])
+def test_bridge_short_song_dips_only_between_anchors(size):
+    pairs = [(0.3, 0.01)] * 2 + [(0.6, 0.01)] + [(0.3, 0.01)] * size
+    pairs += [(0.8, 0.01)] + [(0.3, 0.01)] * 2
+    frames = np.linspace(0.8, 1, len(pairs))[:, None]
+    expected = frames.copy()
+    expected[[0, -1]] = 0
+    if size == 5:
+        expected[4:-4] = 0
+    songs.filter_songs(frames, {"OVEN": 0}, evidence("OVEN", pairs), 0.7)
+    np.testing.assert_array_equal(frames, expected)
+
+
+@pytest.mark.parametrize("species, call", [(0.6, 0.01), (0.9, 0.3), (0.9, 0.8)])
+def test_song_bridge_requires_continuous_species_and_song_preference(species, call):
+    frames = np.array([[0.9, species, 0.9, 0.9, 0.9, 0.9]]).T
+    pairs = [(0.8, 0), (0.3, call)] + [(0.3, 0.01)] * 3 + [(0.8, 0)]
+    songs.filter_songs(frames, {"OVEN": 0}, evidence("OVEN", pairs), 0.7)
+    np.testing.assert_array_equal(frames[:, 0], [0.9, species, 0, 0, 0.9, 0.9])
 
 
 def test_zero_cutoff_and_alignment():
