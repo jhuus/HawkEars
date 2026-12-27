@@ -20,6 +20,8 @@ from hawkears.gui.database.records import Recording, Species, validate_scope
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_NUM_THREADS = 3
+
 
 class AnalysisRunner(QObject):
     progress_changed = Signal(float, str, bool)
@@ -83,7 +85,7 @@ class AnalysisRunner(QObject):
                 self.run_id = self.resume_run_id
                 snapshot = database.analysis.settings(self.run_id)
                 snapshot["num_threads"] = self.settings.get(
-                    "num_threads", snapshot.get("num_threads", 1)
+                    "num_threads", snapshot.get("num_threads", DEFAULT_NUM_THREADS)
                 )
                 snapshot["cache"] = self.settings.get("cache", True)
                 self.settings = snapshot
@@ -209,7 +211,9 @@ class AnalysisRunner(QObject):
                     else None
                 ),
                 min_score=float(str(self.settings.get("min_score", 0.6))),
-                num_threads=int(str(self.settings.get("num_threads", 3))),
+                num_threads=int(
+                    str(self.settings.get("num_threads", DEFAULT_NUM_THREADS))
+                ),
                 segment_len=self._optional_float(self.settings.get("segment_len")),
                 max_label_length=self._optional_float(
                     self.settings.get("max_label_length")

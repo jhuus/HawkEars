@@ -69,7 +69,7 @@ def test_analysis_defaults_choose_model_count_for_device(
     assert defaults == {
         "min_score": 0.7,
         "max_models": expected_models,
-        "num_threads": 1,
+        "num_threads": 3,
         "segment_len": None,
         "max_label_length": None,
         "min_label_length": None,
@@ -124,7 +124,7 @@ def test_analysis_page_offers_resume_with_current_thread_count(
         lambda paths: {
             "min_score": 0.7,
             "max_models": 3,
-            "num_threads": 1,
+            "num_threads": 3,
             "segment_len": None,
             "max_label_length": None,
         },

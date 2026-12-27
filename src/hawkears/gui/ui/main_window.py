@@ -131,7 +131,7 @@ from hawkears.gui.services.location_catalog import (
     LocationCatalog,
     LocationCatalogError,
 )
-from hawkears.gui.services.analysis_runner import AnalysisRunner
+from hawkears.gui.services.analysis_runner import DEFAULT_NUM_THREADS, AnalysisRunner
 from hawkears.gui.ui.cache_panel import CachePanel
 from hawkears.gui.ui.temperature_panel import TemperaturePanel
 from hawkears.gui.services.analysis_run_delete_runner import AnalysisRunDeleteRunner
@@ -192,10 +192,7 @@ def analysis_setting_defaults(paths: ApplicationPaths) -> dict[str, object]:
     return {
         "min_score": float(config.infer.min_score),
         "max_models": max_models,
-        # Each worker owns a Predictor and its model ensemble. Keep the GUI's
-        # memory-safe default lower than the CLI/config default; users can raise
-        # it for higher throughput when their system has sufficient memory.
-        "num_threads": 1,
+        "num_threads": DEFAULT_NUM_THREADS,
         "segment_len": config.infer.segment_len,
         "max_label_length": config.hawkears.max_label_length,
         "min_label_length": getattr(config.hawkears, "min_label_length", None),
