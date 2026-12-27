@@ -36,6 +36,10 @@ def install_linux_desktop_integration(
     applications_directory.mkdir(parents=True, exist_ok=True)
     icon_directory.mkdir(parents=True, exist_ok=True)
 
+    # GNOME may read the launcher as soon as it appears. Install the icon
+    # first and use its absolute path so the first launch needs no theme refresh.
+    icon_destination = icon_directory / f"{DESKTOP_ID}.svg"
+    changed = _copy_if_changed(Path(brand_icon_path()), icon_destination)
     python = Path(sys.executable) if executable is None else executable
     desktop_entry = "\n".join(
         (
@@ -45,7 +49,7 @@ def install_linux_desktop_integration(
             "Comment=Analyze recordings for bird and amphibian sounds",
             f"Exec={_quote_exec_argument(str(python.absolute()))} "
             "-m hawkears.gui.app %f",
-            f"Icon={DESKTOP_ID}",
+            f"Icon={icon_destination}",
             "Terminal=false",
             "Categories=Science;AudioVideo;",
             "StartupNotify=true",
@@ -55,10 +59,7 @@ def install_linux_desktop_integration(
     ).encode("utf-8")
 
     launcher = applications_directory / DESKTOP_FILE_NAME
-    icon_destination = icon_directory / f"{DESKTOP_ID}.svg"
-    changed = _write_if_changed(launcher, desktop_entry)
-    changed |= _copy_if_changed(Path(brand_icon_path()), icon_destination)
-    return changed
+    return _write_if_changed(launcher, desktop_entry) or changed
 
 
 def _write_if_changed(path: Path, content: bytes) -> bool:

@@ -59,6 +59,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     from hawkears.gui.ui.setup_dialog import SetupDialog
 
+    try:
+        if install_linux_desktop_integration():
+            logger.info("Linux desktop launcher and icon installed")
+    except OSError:
+        # Desktop integration is optional and must not prevent model setup or use.
+        logger.warning("Could not install Linux desktop integration", exc_info=True)
+
     # Set the identity before QApplication initializes the platform integration.
     # macOS otherwise derives the Dock name from the Python executable, while
     # Windows groups the window under the console launcher's generic identity.
@@ -76,12 +83,6 @@ def main(argv: list[str] | None = None) -> int:
         str(configured_data_root) if configured_data_root else None,
         use_working_directory=False,
     )
-    try:
-        if install_linux_desktop_integration():
-            logger.info("Linux desktop launcher and icon installed")
-    except OSError:
-        # Desktop integration is optional and must not prevent model setup or use.
-        logger.warning("Could not install Linux desktop integration", exc_info=True)
     translators = install_translators(app)
     app._hawkears_translators = translators  # type: ignore[attr-defined]
     app.setWindowIcon(brand_icon())
