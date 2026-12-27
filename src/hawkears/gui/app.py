@@ -53,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         load_class_catalog,
     )
     from hawkears.core.app_paths import (
+        APPLICATION_NAME,
         is_application_ready,
         resolve_application_paths,
     )
@@ -62,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     # macOS otherwise derives the Dock name from the Python executable, while
     # Windows groups the window under the console launcher's generic identity.
     set_windows_app_user_model_id()
-    QCoreApplication.setApplicationName("HawkEars")
+    QCoreApplication.setApplicationName(APPLICATION_NAME)
     QCoreApplication.setOrganizationName("HawkEars")
     # Qt can contact the XDG Desktop Portal during QApplication construction.
     QGuiApplication.setDesktopFileName(DESKTOP_FILE_NAME.removesuffix(".desktop"))
@@ -70,8 +71,10 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationDisplayName("HawkEars")
     logger.info("PySide6 application created; log=%s", log_path)
     configured_data_root = QSettings().value("dataDirectory")
+    # The launch directory may contain another release's CLI installation.
     paths = resolve_application_paths(
-        str(configured_data_root) if configured_data_root else None
+        str(configured_data_root) if configured_data_root else None,
+        use_working_directory=False,
     )
     try:
         if install_linux_desktop_integration():

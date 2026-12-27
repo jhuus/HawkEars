@@ -81,6 +81,8 @@ pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https
 ```
 Note that cu126 refers to CUDA 12.6.
 
+The desktop app keeps data and preferences separate by major and minor version. On Linux, HawkEars 2.4 defaults to `~/.local/share/hawkears2.4` and stores preferences in `~/.config/HawkEars/HawkEars2.4.conf`. The GUI ignores the launch directory. A saved data directory or `HAWKEARS_DATA_DIR` overrides the default. Use a separate directory for each release series.
+
 After installing with pip, either for a new or upgraded installation, initialize a working directory using the `init` command:
 ```
 hawkears init

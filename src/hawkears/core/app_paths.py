@@ -8,6 +8,11 @@ from pathlib import Path
 import sys
 from typing import Mapping
 
+from hawkears.__about__ import __version__
+
+# Patch and prerelease builds share settings and models within a release series.
+RELEASE_SERIES = ".".join(__version__.split(".")[:2])
+APPLICATION_NAME = f"HawkEars{RELEASE_SERIES}"
 DATA_DIRECTORY_ENV = "HAWKEARS_DATA_DIR"
 
 
@@ -56,18 +61,19 @@ def default_data_directory(
 
     if current_platform == "win32":
         base = Path(env.get("LOCALAPPDATA", user_home / "AppData" / "Local"))
-        return base / "HawkEars"
+        return base / APPLICATION_NAME
     if current_platform == "darwin":
-        return user_home / "Library" / "Application Support" / "HawkEars"
+        return user_home / "Library" / "Application Support" / APPLICATION_NAME
 
     base = Path(env.get("XDG_DATA_HOME", user_home / ".local" / "share"))
-    return base / "hawkears"
+    return base / APPLICATION_NAME.lower()
 
 
 def resolve_application_paths(
     data_root: Path | str | None = None,
     *,
     cwd: Path | None = None,
+    use_working_directory: bool = True,
     environ: Mapping[str, str] | None = None,
 ) -> ApplicationPaths:
     """Resolve an explicit, configured, legacy, or platform-default data root."""
@@ -78,7 +84,7 @@ def resolve_application_paths(
         root = Path(data_root).expanduser()
     elif env.get(DATA_DIRECTORY_ENV):
         root = Path(env[DATA_DIRECTORY_ENV]).expanduser()
-    elif is_initialized_directory(current_directory):
+    elif use_working_directory and is_initialized_directory(current_directory):
         root = current_directory
     else:
         root = default_data_directory(environ=env)

@@ -9,12 +9,14 @@ import platform
 import sys
 from typing import TextIO
 
+from hawkears.core.app_paths import APPLICATION_NAME
+
 _fault_file: TextIO | None = None
 
 
 def diagnostic_directory() -> Path:
     state_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-    return state_root / "hawkears" / "logs"
+    return state_root / APPLICATION_NAME.lower() / "logs"
 
 
 def configure_diagnostics() -> Path:

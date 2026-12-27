@@ -50,6 +50,17 @@ def test_initialized_current_directory_retains_legacy_behavior(tmp_path):
     assert resolve_application_paths(cwd=tmp_path, environ={}).data_root == tmp_path
 
 
+def test_gui_ignores_initialized_launch_directory(tmp_path):
+    (tmp_path / "yaml").mkdir()
+    (tmp_path / "yaml" / "default.yaml").touch()
+    (tmp_path / "data").mkdir()
+
+    paths = resolve_application_paths(
+        cwd=tmp_path, environ={}, use_working_directory=False
+    )
+    assert paths.data_root == default_data_directory(environ={})
+
+
 def test_platform_default_data_directories():
     home = Path("/users/birder")
 
@@ -57,16 +68,16 @@ def test_platform_default_data_directories():
         platform="win32",
         home=home,
         environ={"LOCALAPPDATA": "C:/Users/Birder/AppData/Local"},
-    ) == Path("C:/Users/Birder/AppData/Local/HawkEars")
+    ) == Path("C:/Users/Birder/AppData/Local/HawkEars2.4")
     assert (
         default_data_directory(platform="darwin", home=home, environ={})
-        == home / "Library" / "Application Support" / "HawkEars"
+        == home / "Library" / "Application Support" / "HawkEars2.4"
     )
     assert default_data_directory(
         platform="linux",
         home=home,
         environ={"XDG_DATA_HOME": "/users/birder/.data"},
-    ) == Path("/users/birder/.data/hawkears")
+    ) == Path("/users/birder/.data/hawkears2.4")
 
 
 def test_packaged_config_uses_explicit_data_root(tmp_path, monkeypatch):

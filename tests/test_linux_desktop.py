@@ -18,15 +18,15 @@ def test_installs_linux_desktop_launcher_and_icon(monkeypatch, tmp_path):
     )
 
     assert installed
-    icon = data_home / "icons/hicolor/scalable/apps/hawkears.svg"
-    launcher = data_home / "applications/hawkears.desktop"
+    icon = data_home / "icons/hicolor/scalable/apps/hawkears2.4.svg"
+    launcher = data_home / "applications/hawkears2.4.desktop"
     assert icon.read_text(encoding="utf-8") == "<svg/>"
     contents = launcher.read_text(encoding="utf-8")
-    assert "Name=HawkEars" in contents
+    assert "Name=HawkEars 2.4\n" in contents
     escaped_executable = str(executable.absolute()).replace("\\", "\\\\")
     assert f'Exec="{escaped_executable}" -m hawkears.gui.app %f' in contents
-    assert "Icon=hawkears" in contents
-    assert "StartupWMClass=HawkEars" in contents
+    assert "Icon=hawkears2.4\n" in contents
+    assert "StartupWMClass=HawkEars2.4\n" in contents
     assert not linux_desktop.install_linux_desktop_integration(
         environ={"XDG_DATA_HOME": str(data_home)},
         home=tmp_path,

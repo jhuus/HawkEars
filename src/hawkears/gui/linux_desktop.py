@@ -8,9 +8,11 @@ from pathlib import Path
 import shutil
 import sys
 
+from hawkears.core.app_paths import APPLICATION_NAME, RELEASE_SERIES
 from hawkears.gui.ui.resources import brand_icon_path
 
-DESKTOP_FILE_NAME = "hawkears.desktop"
+DESKTOP_ID = APPLICATION_NAME.lower()
+DESKTOP_FILE_NAME = f"{DESKTOP_ID}.desktop"
 
 
 def install_linux_desktop_integration(
@@ -39,21 +41,21 @@ def install_linux_desktop_integration(
         (
             "[Desktop Entry]",
             "Type=Application",
-            "Name=HawkEars",
+            f"Name=HawkEars {RELEASE_SERIES}",
             "Comment=Analyze recordings for bird and amphibian sounds",
             f"Exec={_quote_exec_argument(str(python.absolute()))} "
             "-m hawkears.gui.app %f",
-            "Icon=hawkears",
+            f"Icon={DESKTOP_ID}",
             "Terminal=false",
             "Categories=Science;AudioVideo;",
             "StartupNotify=true",
-            "StartupWMClass=HawkEars",
+            f"StartupWMClass={APPLICATION_NAME}",
             "",
         )
     ).encode("utf-8")
 
     launcher = applications_directory / DESKTOP_FILE_NAME
-    icon_destination = icon_directory / "hawkears.svg"
+    icon_destination = icon_directory / f"{DESKTOP_ID}.svg"
     changed = _write_if_changed(launcher, desktop_entry)
     changed |= _copy_if_changed(Path(brand_icon_path()), icon_destination)
     return changed
