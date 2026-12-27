@@ -83,7 +83,7 @@ def test_estimate_accounts_for_new_grouse_targets(tmp_path, monkeypatch):
     assert cache.save(cache.snapshot(wav), data)
     assert estimate.measure().needed == 0
     estimate.grouse = True
-    assert 0 < estimate.measure().needed < 1024
+    assert estimate.measure().needed == 256 + 10 * 2 * 2
     data.low_band = data.scores.copy()
     assert cache.save(cache.snapshot(wav), data)
     assert estimate.measure().needed == 0
@@ -126,7 +126,7 @@ def test_song_space_is_incremental_and_clearable(tmp_path, monkeypatch):
     initial = estimate.measure()
     assert initial.needed == 0
     settings["songs_only"] = True
-    assert estimate.measure().needed >= 4 * 162 * 2 * 4
+    assert estimate.measure().needed == 1024 + 256 + 4 * 162 * 2 * 2
     scores = np.ones((4, 162, 2), dtype=np.float32)
     assert estimate.song_cache.save(recording, scores, 4)
     after = estimate.measure()

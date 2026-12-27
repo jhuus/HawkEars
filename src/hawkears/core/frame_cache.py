@@ -18,6 +18,7 @@ from hawkears.core.model_modes import parse_model_mode
 
 CACHE_DIRECTORY = "HawkEars-cache"
 FORMAT_VERSION = 1
+CACHE_SCORE_DTYPE = np.dtype(np.float16)
 
 
 def _json(value):
@@ -180,6 +181,10 @@ class FrameCache:
                     archive.get("low_band"),
                 )
                 self._validate(data)
+                # Older archives already contain float32 scores.
+                data.scores = data.scores.astype(np.float32, copy=False)
+                if data.low_band is not None:
+                    data.low_band = data.low_band.astype(np.float32, copy=False)
                 return data
         except (
             OSError,
@@ -217,7 +222,13 @@ class FrameCache:
                 with _atomic_file(manifest) as stream:
                     stream.write(self._metadata)
             arrays = {
-                key: value for key, value in vars(data).items() if value is not None
+                key: (
+                    value.astype(CACHE_SCORE_DTYPE, copy=False)
+                    if key in ("scores", "low_band")
+                    else value
+                )
+                for key, value in vars(data).items()
+                if value is not None
             }
             with _atomic_file(self._path(recording)) as stream:
                 np.savez_compressed(
@@ -287,7 +298,9 @@ class SongCache:
                 if frames is None:
                     return "scores" in archive.files
                 scores = archive["scores"]
-                return scores if self._valid(scores, frames) else None
+                if not self._valid(scores, frames):
+                    return None
+                return scores.astype(np.float32, copy=False)
         except (
             OSError,
             ValueError,
@@ -316,7 +329,9 @@ class SongCache:
                 return False
             with _atomic_file(self._path(recording)) as stream:
                 np.savez_compressed(
-                    stream, identity=self._identity(recording), scores=scores
+                    stream,
+                    identity=self._identity(recording),
+                    scores=scores.astype(CACHE_SCORE_DTYPE, copy=False),
                 )
                 if not self._current(recording):
                     raise OSError("Recording changed during song inference")

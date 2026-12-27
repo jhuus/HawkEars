@@ -48,7 +48,7 @@ def data():
     )
 
 
-def test_lossless_and_independent(cache, data):
+def test_half_precision_and_independent(cache, data):
     recording = cache.snapshot("audio.wav")
     assert cache.load(recording) is None
     assert not cache.directory.exists()
@@ -58,12 +58,37 @@ def test_lossless_and_independent(cache, data):
     assert metadata["class_codes"] == ["A", "B"]
     loaded = cache.load(recording)
     assert loaded.audio_seconds == data.audio_seconds
-    for name in ("scores", "coverage", "frame_coverage", "low_band"):
+    with np.load(cache._path(recording)) as archive:
+        for name in ("scores", "low_band"):
+            assert archive[name].dtype == np.float16
+            original = getattr(data, name)
+            assert original.dtype == np.float32
+            np.testing.assert_array_equal(
+                getattr(loaded, name),
+                original.astype(np.float16).astype(np.float32),
+                strict=True,
+            )
+    for name in ("coverage", "frame_coverage"):
         np.testing.assert_array_equal(
             getattr(loaded, name), getattr(data, name), strict=True
         )
     loaded.scores[:] = -1
-    np.testing.assert_array_equal(cache.load(recording).scores, data.scores)
+    np.testing.assert_array_equal(
+        cache.load(recording).scores, data.scores.astype(np.float16)
+    )
+
+
+def test_legacy_float32_cache_preserves_precision(cache, data):
+    recording = cache.snapshot("audio.wav")
+    assert cache.save(recording, data)
+    path = cache._path(recording)
+    with np.load(path) as archive:
+        arrays = dict(archive)
+    arrays.update(scores=data.scores, low_band=data.low_band)
+    np.savez_compressed(path, **arrays)
+    np.testing.assert_array_equal(
+        cache.load(recording).scores, data.scores, strict=True
+    )
 
 
 def test_optional_arrays(cache, data):
@@ -192,6 +217,8 @@ def test_song_scores_require_same_axis_grid_and_recording(cache, data):
     songs = SongCache(cache, ("A", "B"), lambda: "checkpoint")
     scores = np.arange(8, dtype=np.float32).reshape(2, 2, 2) / 8
     assert songs.save(recording, scores, 2)
+    with np.load(songs._path(recording)) as archive:
+        assert archive["scores"].dtype == np.float16
     np.testing.assert_array_equal(songs.load(recording, 2), scores, strict=True)
     assert songs.load(recording, 3) is None
     reordered = SongCache(cache, ("B", "A"), lambda: "checkpoint")

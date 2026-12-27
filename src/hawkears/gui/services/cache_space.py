@@ -13,7 +13,7 @@ from threading import Event
 from hawkears.core.analyzer import Analyzer, find_recording_paths
 from hawkears.core.config_loader import get_config
 from hawkears.core.filelist import resolve_filelist_metadata
-from hawkears.core.frame_cache import CACHE_DIRECTORY, _digest
+from hawkears.core.frame_cache import CACHE_DIRECTORY, CACHE_SCORE_DTYPE, _digest
 from hawkears.core.inference_cache import create_cache, create_song_cache
 
 
@@ -129,10 +129,11 @@ class CacheEstimate:
                 self.settings.get("bn_overlap"),
             )
         cfg = self.cache.config
-        # Float32 probabilities, frame mask and optional class coverage mask.
+        # One byte per frame mask or class coverage flag.
+        score_bytes = CACHE_SCORE_DTYPE.itemsize
         masked = cfg.scope == "global" or cfg.model_mode != "hawkears"
-        main_bytes = len(cfg.class_codes) * (5 if masked else 4) + 1
-        low_bytes = 4 * len(cfg.low_band_codes) if self.grouse else 0
+        main_bytes = len(cfg.class_codes) * (score_bytes + int(masked)) + 1
+        low_bytes = score_bytes * len(cfg.low_band_codes) if self.grouse else 0
         # Eligibility depends on post-heuristic scores. Budget for every
         # recording still missing evidence without running inference here.
         songs = cfg.scope == "canada" and self.settings.get("songs_only", False)
@@ -150,7 +151,7 @@ class CacheEstimate:
             if "low_band" not in arrays:
                 per_frame += low_bytes
             if songs and not self.song_cache.contains(recording):
-                per_frame += 2 * 4 * len(self.song_cache.codes)
+                per_frame += 2 * score_bytes * len(self.song_cache.codes)
                 total += 1024
             if not per_frame:
                 continue

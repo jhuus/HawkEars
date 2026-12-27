@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,13 @@ from britekit.core.score_labeler import ScoreLabeler
 
 from hawkears.core import analyzer, class_manager
 from hawkears.core.config import HawkEarsBaseConfig
+
+
+def assert_cached_result(actual, fresh):
+    assert actual.recording_count == fresh.recording_count
+    for hit, original in zip(actual.detections, fresh.detections, strict=True):
+        assert replace(hit, score=original.score) == original
+        assert hit.score in (original.score, float(np.float16(original.score)))
 
 
 @pytest.fixture
@@ -100,7 +108,7 @@ def test_filters_reapplied_without_predictors(recordings):
     assert worker.audio_seconds == 2
     assert {d.species for d in second.detections} == {"Grouse"}
     _, fresh = run(include=["Grouse"], cache=False)
-    assert fresh == second
+    assert_cached_result(second, fresh)
     assert "load" in events
     worker, _ = run(count=2)
     assert worker.cache_misses == 2
@@ -186,7 +194,7 @@ def test_cancelled_run_keeps_finished_entries(recordings):
     assert worker.cache_hits == worker.cache_misses == 1
     assert events == ["load", "b.wav"]
     _, fresh = run(cache=False)
-    assert resumed == fresh
+    assert_cached_result(resumed, fresh)
 
 
 def test_cache_write_error_preserves_detections(recordings, monkeypatch):
@@ -250,13 +258,13 @@ def test_incremental_song_cache_and_model_replacement(recordings, monkeypatch):
     model.assert_not_called()
     assert not list(folder.glob("*.songs.npz"))
     _, filtered = run(songs_only=True)
-    assert not events and filtered != baseline
+    assert not events and {d.species for d in filtered.detections} == {"Grouse"}
     assert model.return_value.predict.call_count == 2
     assert len(list(folder.glob("*.songs.npz"))) == 2
     model.reset_mock()
     assert run(songs_only=True, threads=2)[1] == filtered
     assert not events
-    assert run()[1] == baseline
+    assert_cached_result(run()[1], baseline)
     assert not events
     model.assert_not_called()
     next(folder.glob("*.songs.npz")).write_bytes(b"corrupt")
