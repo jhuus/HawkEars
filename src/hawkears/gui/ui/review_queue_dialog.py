@@ -577,7 +577,7 @@ class ReviewQueueInfoDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Review queue info"))
+        self.setWindowTitle(self.tr("Queue info"))
         self.setMinimumWidth(430)
 
         layout = QVBoxLayout(self)
