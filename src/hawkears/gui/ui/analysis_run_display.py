@@ -74,7 +74,7 @@ def _timing_lines(run: AnalysisRunSummary) -> list[str]:
     parts = [
         QCoreApplication.translate(
             "AnalysisRunDisplay", "Initialization time %1 s"
-        ).replace("%1", f"{timing.initialization_seconds:.2f}"),
+        ).replace("%1", f"{timing.initialization_seconds:.1f}"),
         _format_duration(
             QCoreApplication.translate(
                 "AnalysisRunDisplay", "Inference time %1 h %2 m %3 s"

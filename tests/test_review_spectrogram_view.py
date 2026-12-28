@@ -1002,7 +1002,7 @@ def test_run_history_shows_saved_models_and_measured_audio(tmp_path):
     assert "Global · BirdCODE + BirdNET" in dialog.run.currentText()
     assert "Audio processed 60.00 s" in dialog.details.toPlainText()
     for text in (dialog.details.toPlainText(), page.previous_summary.text()):
-        assert "Initialization time 1.25 s" in text
+        assert "Initialization time 1.2 s" in text
         assert "Inference time 0 h 00 m 05 s" in text
         assert "Processing speed 12.0× real time" in text
         assert "Timing available for 2 of 3" in text
