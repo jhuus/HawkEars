@@ -57,6 +57,16 @@ def run_configuration(run: AnalysisRunSummary) -> str:
     return f"{scope} · {models}"
 
 
+def _format_duration(template: str, seconds: int) -> str:
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return (
+        template.replace("%1", str(hours))
+        .replace("%2", f"{minutes:02d}")
+        .replace("%3", f"{seconds:02d}")
+    )
+
+
 def _timing_lines(run: AnalysisRunSummary) -> list[str]:
     timing = run.timing
     if run.imported or timing is None:
@@ -65,8 +75,11 @@ def _timing_lines(run: AnalysisRunSummary) -> list[str]:
         QCoreApplication.translate(
             "AnalysisRunDisplay", "Initialization time %1 s"
         ).replace("%1", f"{timing.initialization_seconds:.2f}"),
-        QCoreApplication.translate("AnalysisRunDisplay", "Inference time %1 s").replace(
-            "%1", f"{timing.inference_seconds:.2f}"
+        _format_duration(
+            QCoreApplication.translate(
+                "AnalysisRunDisplay", "Inference time %1 h %2 m %3 s"
+            ),
+            round(timing.inference_seconds),
         ),
     ]
     if timing.speed is not None:
@@ -108,15 +121,13 @@ def run_details(run: AnalysisRunSummary) -> str:
         started = datetime.fromisoformat(run.started_at)
         finished = datetime.fromisoformat(run.finished_at)
         seconds = max(0, int((finished - started).total_seconds()))
-        hours, remainder = divmod(seconds, 3600)
-        minutes, seconds = divmod(remainder, 60)
         lines.append(
-            QCoreApplication.translate(
-                "AnalysisRunDisplay", "Elapsed time: %1 h %2 m %3 s"
+            _format_duration(
+                QCoreApplication.translate(
+                    "AnalysisRunDisplay", "Elapsed time: %1 h %2 m %3 s"
+                ),
+                seconds,
             )
-            .replace("%1", str(hours))
-            .replace("%2", f"{minutes:02d}")
-            .replace("%3", f"{seconds:02d}")
         )
     if run.error_message:
         lines.extend(
