@@ -1,5 +1,7 @@
 """Nuitka launcher for the HawkEars desktop application."""
 
+import sys
+
 
 def _disable_numba_decorator_caching() -> None:
     """Avoid caches that require Python sources omitted from the bundle."""
@@ -17,6 +19,20 @@ def _disable_numba_decorator_caching() -> None:
 
 _disable_numba_decorator_caching()
 
-from hawkears.gui.app import main
+from hawkears.gui.app import main  # noqa: E402
+
+if sys.argv[1:] == ["--packaging-smoke-test"]:
+    try:
+        from birdcode_smoke import check_birdcode
+
+        check_birdcode()
+    except Exception:
+        import traceback
+        from pathlib import Path
+
+        Path(sys.executable).with_name("hawkears-packaging-smoke-test.log").write_text(
+            traceback.format_exc(), encoding="utf-8"
+        )
+        raise SystemExit(1)
 
 raise SystemExit(main())

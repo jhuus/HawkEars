@@ -49,6 +49,27 @@ installer:
 .\packaging\windows\build-installer.ps1 -AppVersion 2.3.0b1
 ```
 
+## BirdCODE and model files
+
+The launcher directory supplies a Windows-only subset of the Earth Species
+Project loader from `sound-event-detection 0.1.0+hawkears.1`. It implements
+the two entry points BriteKit uses for the local AudioProtoPNet checkpoint.
+It reuses PyTorch and torchaudio for ConvNeXt and the detector. The only
+additional audio dependency is resampy with its Kaiser best filter.
+The CLI continues to use the full optional loader. When changing BirdCODE
+versions, compare regional and global scores with the CLI on the same audio.
+
+The build checks installed HawkEars data before compilation and scans
+`HawkEars.dist` after compilation. The installer script repeats the scan
+before running Inno Setup, including for installer-only builds. The checks
+reject checkpoint directories, model file types, and weights inside ZIP
+bundles. Keep all model downloads in the user data directory.
+
+The packaged smoke test generates a temporary small checkpoint, runs both
+BirdCODE scopes on resampled audio, and compares their scores. It needs no
+model download. For release testing, download BirdCODE through Setup and
+run the sample recording in both scopes with caching disabled.
+
 ## Validation order
 
 Windows model downloads use `truststore` and Windows native certificate-chain

@@ -1,2 +1,4 @@
-# Build tools only. Application dependencies come from pyproject.toml.
+# Windows build tools and inference extras.
 Nuitka[standalone]==4.1.3
+# BriteKit's BirdCODE audio path uses librosa's kaiser_best resampler.
+resampy==0.4.3

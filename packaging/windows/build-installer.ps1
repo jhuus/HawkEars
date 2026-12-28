@@ -19,6 +19,13 @@ if (-not $IsccPath -or -not (Test-Path $IsccPath)) {
     throw "Inno Setup 6 compiler not found. Pass its location with -IsccPath."
 }
 
+$Check = Join-Path $PSScriptRoot "check_weights.py"
+$Distribution = Join-Path $PSScriptRoot "build/HawkEars.dist"
+py -3.12 $Check $Distribution
+if ($LASTEXITCODE -ne 0) {
+    throw "Installer input failed the model weight check."
+}
+
 $Script = Join-Path $PSScriptRoot "hawkears.iss"
 & $IsccPath "/DMyAppVersion=$AppVersion" $Script
 if ($LASTEXITCODE -ne 0) {

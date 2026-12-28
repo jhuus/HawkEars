@@ -13,6 +13,7 @@ $PackagingRoot = $PSScriptRoot
 $RepositoryRoot = (Resolve-Path (Join-Path $PackagingRoot "../..")).Path
 $VirtualEnvironment = Join-Path $PackagingRoot ".venv"
 $Python = Join-Path $VirtualEnvironment "Scripts/python.exe"
+$ResamplingFilter = Join-Path $VirtualEnvironment "Lib/site-packages/resampy/data/kaiser_best.npz"
 $BuildRoot = Join-Path $PackagingRoot "build"
 $Launcher = Join-Path $PackagingRoot "HawkEars.py"
 $Icon = Join-Path $PackagingRoot "assets/hawkears.ico"
@@ -50,6 +51,8 @@ Assert-LastExitCode "Installing Windows build tools"
 
 & $Python (Join-Path $PackagingRoot "validate_build_environment.py")
 Assert-LastExitCode "Validating PyTorch"
+& $Python (Join-Path $PackagingRoot "check_weights.py")
+Assert-LastExitCode "Checking installed HawkEars resources for model weights"
 
 $AppVersion = (& $Python -c "from hawkears import __version__; print(__version__)").Trim()
 if ($AppVersion -notmatch "^(\d+)\.(\d+)\.(\d+)") {
@@ -74,6 +77,16 @@ Assert-LastExitCode "Recording the Windows build environment"
     --no-deployment-flag=excluded-module-usage `
     --module-parameter=torch-disable-jit=yes `
     --module-parameter=numba-disable-jit=no `
+    --nofollow-import-to=transformers `
+    --nofollow-import-to=avex `
+    --nofollow-import-to=alp_data `
+    --nofollow-import-to=geopandas `
+    --nofollow-import-to=esp_research `
+    --nofollow-import-to=fastapi `
+    --nofollow-import-to=uvicorn `
+    --include-package=sound_event_detection `
+    --include-package=resampy `
+    --include-data-files="$ResamplingFilter=resampy/data/kaiser_best.npz" `
     --nofollow-import-to=faiss `
     --nofollow-import-to=pyinaturalist `
     --nofollow-import-to=lightning `
@@ -119,15 +132,25 @@ Assert-LastExitCode "Building HawkEars with Nuitka"
 
 if (Select-String `
     -Path $NuitkaReport `
-    -Pattern '<module name="(lightning|torchmetrics)(\.|")' `
+    -Pattern '<module name="(lightning|torchmetrics|transformers|avex|alp_data|geopandas|esp_research|fastapi|uvicorn)(\.|")' `
     -Quiet) {
-    throw "Nuitka included Lightning or TorchMetrics in the inference bundle."
+    throw "Unexpected training or service dependencies in the Nuitka report."
+}
+
+if (-not (Select-String `
+    -Path $NuitkaReport `
+    -Pattern '<module name="sound_event_detection\.models\.convnext"' `
+    -Quiet)) {
+    throw "Nuitka did not include the Windows BirdCODE inference loader."
 }
 
 $Executable = Join-Path $BuildRoot "HawkEars.dist/HawkEars.exe"
 if (-not (Test-Path $Executable)) {
     throw "Nuitka did not create the expected executable: $Executable"
 }
+
+& $Python (Join-Path $PackagingRoot "check_weights.py") (Join-Path $BuildRoot "HawkEars.dist")
+Assert-LastExitCode "Checking standalone distribution for model weights"
 
 $SmokeLog = Join-Path $BuildRoot "HawkEars.dist/hawkears-packaging-smoke-test.log"
 if (Test-Path $SmokeLog) {
