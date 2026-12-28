@@ -12,7 +12,7 @@ from sklearn.model_selection import GroupKFold
 
 from britekit import BirdNetPredictor
 from hawkears.core.config import HawkEarsConfig
-from hawkears.core.model_modes import validate_birdnet_snapshot
+from hawkears.core.model_modes import BIRDNET_OVERLAP_POOLING, validate_birdnet_snapshot
 from calibrate_birdcode import (
     AUDIO_SUFFIXES,
     BOUNDARY_GUARD,
@@ -76,6 +76,7 @@ def main():
         batch_size=args.batch_size,
         frame_rate=FRAME_RATE,
         overlap_seconds=args.overlap_seconds,
+        overlap_pooling=BIRDNET_OVERLAP_POOLING,
     )
     columns = {code: i for i, code in enumerate(codes)}
     scores, targets, groups = [], [], []
@@ -140,7 +141,7 @@ def main():
         "frame_rate": FRAME_RATE,
         "segment_seconds": 3.0,
         "overlap_seconds": predictor.overlap_seconds,
-        "temporal_pooling": "duration_weighted_mean_of_covering_segments",
+        "temporal_pooling": f"duration_weighted_{BIRDNET_OVERLAP_POOLING}_mean_of_covering_segments",
         "region": mapping["region"],
         "checkpoint": mapping["birdnet"],
         "mapping_sha256": sha256(mapping_bytes).hexdigest(),

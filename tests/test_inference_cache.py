@@ -307,6 +307,7 @@ def test_low_band_cache_requires_hawkears(tmp_path, monkeypatch, include_hawkear
     monkeypatch.setattr(inference_cache, "load_auxiliary_config", lambda *a, **kw: {})
     cache = inference_cache.create_cache(worker, tmp_path, 0)
     assert ("hawkears_preprocessing" in cache.config.inference) is include_hawkears
+    assert cache.config.inference["birdnet_overlap_pooling"] == "logit"
     assert bool(cache.config.low_band_codes) is include_hawkears
     assert ("low_band" in cache.config.checkpoints) is include_hawkears
     assert ("low_band" in cache.config.inference) is include_hawkears

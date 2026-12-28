@@ -13,6 +13,7 @@ from hawkears.core.frame_cache import (
     checkpoint_identity,
     _digest,
 )
+from hawkears.core.model_modes import BIRDNET_OVERLAP_POOLING
 from hawkears.core.worker_models import main_model_options
 
 
@@ -79,6 +80,7 @@ def create_cache(analyzer, root, start_seconds):
         mappings["birdnet"] = _digest(mapping)
         inference["birdnet_batch_size"] = settings.birdnet_batch_size
         inference["birdnet_overlap_seconds"] = settings.birdnet_overlap_seconds
+        inference["birdnet_overlap_pooling"] = BIRDNET_OVERLAP_POOLING
     if "birdcode" in families:
         inference["birdcode_batch_size"] = settings.birdcode_batch_size
         directory = Path(settings.birdcode_checkpoint)

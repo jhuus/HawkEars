@@ -18,6 +18,8 @@ from hawkears.core.package_regions import (
     regional_catalog_rows,
 )
 
+BIRDNET_OVERLAP_POOLING = "logit"
+
 _FAMILY_ALIASES = {"he": "hawkears", "bc": "birdcode", "bn": "birdnet"}
 
 
@@ -183,6 +185,7 @@ def load_birdnet(cfg, class_codes, snapshot, *, device=None):
             batch_size=cfg.hawkears.birdnet_batch_size,
             frame_rate=cfg.train.sed_fps,
             overlap_seconds=cfg.hawkears.birdnet_overlap_seconds,
+            overlap_pooling=BIRDNET_OVERLAP_POOLING,
         ),
         mapping,
     )

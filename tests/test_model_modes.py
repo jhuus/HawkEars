@@ -210,3 +210,15 @@ def test_birdnet_overlap_under_infer_in_defaults_and_overrides(tmp_path):
         get_config(str(override), data_root=tmp_path).hawkears.birdnet_overlap_seconds
         == 1.5
     )
+
+
+def test_birdnet_uses_logit_pooling(monkeypatch):
+    from unittest.mock import Mock
+    from hawkears.core.config import HawkEarsBaseConfig
+    from hawkears.core.model_modes import load_birdnet
+
+    predictor = Mock()
+    monkeypatch.setattr("britekit.BirdNetPredictor", predictor)
+    cfg = HawkEarsBaseConfig()
+    load_birdnet(cfg, ["A"], ("test.pt", {}, 1, {"A": 0}), device="cpu")
+    assert predictor.call_args.kwargs["overlap_pooling"] == "logit"

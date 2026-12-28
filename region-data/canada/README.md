@@ -157,10 +157,12 @@ Exact scientific names and confirmed aliases are enabled. Candidate proxies
 record the available BirdNET label for review and are disabled. Unmapped classes
 have an empty label list. Both disabled states represent missing BirdNET coverage.
 
-The Canadian `birdnet_platt_*` defaults are a provisional global fit from
-CombinedTestBig. The fit uses uncalibrated 4 Hz scores from the Preview 3.1 FP32
-checkpoint with three-second segments and 1.5 seconds of overlap. BriteKit
-averages the scores of windows covering each frame before Platt scaling.
+The Canadian `birdnet_platt_*` defaults were fitted on three-second windows
+from CombinedTestBig, NewEngland1 and Powdermill using probability averaging
+and 1.5 seconds of overlap. They remain provisional. Inference now defaults
+to one second of overlap. For frames covered by multiple BirdNET inputs,
+HawkEars averages logits with real-audio duration weights, then converts
+back to probabilities before class mapping and Platt scaling.
 `scripts/calibrate_birdnet.py` validates the checkpoint and label file against the
 mapping, then writes the fitted parameters and five-fold results grouped by
 recording source. Use `--overlap-seconds` when fitting a different overlap.

@@ -162,6 +162,11 @@ Use `--bn-overlap` to set the overlap between three-second BirdNET inputs to
 may reduce accuracy. This applies to BirdNET alone and in combinations.
 For example, `hawkears analyze recordings --model-mode bn --bn-overlap 0.5`
 uses a 2.5-second step between inputs.
+Where inputs overlap, HawkEars averages BirdNET logits weighted by the
+duration covering each frame, then converts back to probabilities before
+calibration and blending. Frames covered by one input keep its score.
+The manifest records the pooling method. Earlier BirdNET caches are
+recomputed when you next analyze the audio.
 
 ### Launching the GUI
 

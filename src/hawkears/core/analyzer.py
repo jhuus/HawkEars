@@ -32,6 +32,7 @@ from hawkears.core.raven import write_raven_selection_table
 from hawkears.core.worker_models import Predictor, WorkerModelCache, main_model_options
 from hawkears.heuristics.base import HeuristicsManager
 from hawkears.core.model_modes import (
+    BIRDNET_OVERLAP_POOLING,
     calibration,
     combine_scores,
     family_weights,
@@ -883,6 +884,7 @@ class Analyzer:
             metadata["birdnet"].update(
                 segment_seconds=3.0,
                 overlap_seconds=self.cfg.hawkears.birdnet_overlap_seconds,
+                overlap_pooling=BIRDNET_OVERLAP_POOLING,
             )
         if predictor is not None:
             predictor.save_manifest(output_path, metadata=metadata)
