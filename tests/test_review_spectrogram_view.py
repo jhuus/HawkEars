@@ -1004,7 +1004,7 @@ def test_run_history_shows_saved_models_and_measured_audio(tmp_path):
     for text in (dialog.details.toPlainText(), page.previous_summary.text()):
         assert "Initialization time 1.25 s" in text
         assert "Inference time 0 h 00 m 05 s" in text
-        assert "Processing speed 12.00× real time" in text
+        assert "Processing speed 12.0× real time" in text
         assert "Timing available for 2 of 3" in text
     page.configure_runs([replace(run, timing=AnalysisTiming(1.25, 90119.8, 60))])
     assert "Inference time 25 h 02 m 00 s" in page.previous_summary.text()

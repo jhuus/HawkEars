@@ -86,7 +86,7 @@ def _timing_lines(run: AnalysisRunSummary) -> list[str]:
         parts.append(
             QCoreApplication.translate(
                 "AnalysisRunDisplay", "Processing speed %1× real time"
-            ).replace("%1", f"{timing.speed:.2f}")
+            ).replace("%1", f"{timing.speed:.1f}")
         )
     if run.timed_recordings < run.completed_recordings:
         parts.append(
