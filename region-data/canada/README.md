@@ -75,7 +75,43 @@ HawkEars. This selects all five models and applies Platt scaling once to their
 averaged 4 Hz probabilities. Keep all five models enabled with this fit.
 The earlier prerelease configuration is for the six-model ensemble only.
 
-Use `--rtype frames` to inspect the 4 Hz scores and coverage masks before detection filtering. In HawkEars-only mode this export also precedes the optional ensemble Platt transform, so it can be used to fit that transform.
+Use `--rtype frames` to inspect the 4 Hz scores and coverage masks after the
+configured frame scaling and before heuristics and detection filtering.
+
+### Four-second window calibration
+
+This feature requires BriteKit with 75/25 window pooling. Older builds that
+only support log-sum-exp pooling must be updated.
+
+With `--seg 4` in Canada, HawkEars applies a second calibration to the pooled
+window score. Existing frame scaling, ensemble weighting and heuristics stay
+in place. Variable-duration labels, frame exports and cached frames are
+unchanged. You can reuse the same cache when switching label durations.
+
+The [parameter table](../../install/canada/data/window-calibration.json) covers
+19 configurations. HE, HE+BN, HE+BC and HE+BN+BC each have a separate fit for
+one, two, three or four HawkEars checkpoints. BN and BN+BC each have one fit.
+BC alone keeps its pooled score. HE means HawkEars, BN means BirdNET and BC
+means BirdCode. For example, a pooled score of 0.75 becomes about 0.491 for
+one HE model and 0.666 for four HE models.
+
+For each species, take 75% of the highest frame score and 25% of the second
+highest. Use the available frames in a short final window, including the
+single score when only one frame remains. For a positive pooled score `p`,
+the non-identity fits use
+`sigmoid(slope * logit(clip(p, 1e-7, 1 - 1e-7)) + intercept)`.
+Apply the confidence threshold to this unrounded result. Zero and masked
+scores stay unchanged. The analysis manifest records the selected fit as
+`window_platt` when generating calibrated labels.
+
+The fits give equal weight to CombinedTestBig, NewEngland1 and Powdermill
+using HE 2.4 and the standard Canadian settings. BirdNET used one-second
+overlap. Other BirdNET overlaps, HE counts outside 1–4, other window lengths
+and global scope retain the original pooled scores. Custom frame scaling or
+ensemble weights can change calibration quality. A common threshold can
+still give different precision across recordings and model combinations.
+
+### Audio processing
 
 All modes use BriteKit to decode recordings. Combined modes share decoded PCM
 across families, which then apply their own channel processing and resampling.

@@ -145,7 +145,8 @@ def analyze(
     - min_score (float, optional): Confidence threshold. Predictions below this value are excluded.
     - num_threads (int, optional): Number of threads to use for processing.
     - segment_len (float, optional): Fixed segment length in seconds. If specified, labels are
-      fixed-length; otherwise they are variable-length.
+      fixed-length. Otherwise they are variable-length. Supported Canadian four-second
+      configurations calibrate pooled scores before applying min_score.
     - label_field (str, optional): Use "names" for common names or "alt_names" for scientific names.
       In global scope, "codes" (default) uses eBird codes when available and "alt_codes" uses BirdNET IDs.
       In Canada, "codes" uses species codes and "alt_codes" uses eBird codes where available,
@@ -568,7 +569,7 @@ def analyze(
     "--seg",
     "segment_len",
     type=float,
-    help="Optional segment length in seconds. If specified, labels are fixed-length. Otherwise they are variable-length.",
+    help="Fixed label length in seconds. Defaults to variable length. Supported Canadian four-second windows are calibrated before thresholding.",
 )
 @click.option(
     "--max-label-length",

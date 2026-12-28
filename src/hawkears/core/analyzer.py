@@ -46,6 +46,7 @@ from hawkears.core.model_modes import (
     scale_scores,
     supported_codes,
 )
+from hawkears.core.window_calibration import WindowScoreLabeler, window_calibration
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,7 @@ class Analyzer:
     global_catalog = None
     model_mode = "hawkears"
     model_families = ("hawkears",)
+    _window_platt = None
     _hawk_platt = (1.0, 0.0, 1e-7)
     inference_started_at: float | None = None
     inference_finished_at: float | None = None
@@ -114,6 +116,7 @@ class Analyzer:
         self._progress_lock = threading.Lock()
         self.model_mode = cfg.hawkears.model_mode
         self.model_families = parse_model_mode(self.model_mode)
+        self._window_platt = window_calibration(cfg, self.model_families, scope)
         self._weight_overrides = load_weight_overrides(
             cfg, self.model_families, scope=scope
         )
@@ -269,14 +272,13 @@ class Analyzer:
         self.inference_started_at = perf_counter()
 
     def _score_labeler(self, classes):
-        from britekit.core.score_labeler import ScoreLabeler
-
-        return ScoreLabeler(
+        return WindowScoreLabeler(
             self.class_mgr.cfg,
             [entry.name for entry in classes],
             [entry.code for entry in classes],
             [entry.alt_name for entry in classes],
             [entry.alt_code for entry in classes],
+            window_platt=self._window_platt,
         )
 
     def _process_recordings(
@@ -343,6 +345,12 @@ class Analyzer:
                 else None
             )
             labeler = predictor
+            if (
+                predictor is not None
+                and self._window_platt is not None
+                and not frames_only
+            ):
+                labeler = self._score_labeler(self.class_mgr.all_classes())
             if self.global_catalog or self.model_families != ("hawkears",):
                 from britekit.core.frame_grid import frame_count
 
@@ -811,12 +819,21 @@ class Analyzer:
                 break
 
         if thread_num == 1:
-            if initialized and not external and not projection:
+            if (
+                initialized
+                and not external
+                and not projection
+                and (frames_only or self._window_platt is None)
+            ):
                 predictor.save_manifest(output_path)
             else:
-                self._save_external_manifest(output_path, predictor, mappings)
+                self._save_external_manifest(
+                    output_path, predictor, mappings, frames_only=frames_only
+                )
 
-    def _save_external_manifest(self, output_path, predictor, mappings):
+    def _save_external_manifest(
+        self, output_path, predictor, mappings, *, frames_only=False
+    ):
         from britekit.core.util import cfg_to_pure
 
         metadata = {
@@ -827,6 +844,10 @@ class Analyzer:
                 self._weight_overrides,
             ),
         }
+        if self._window_platt is not None and not frames_only:
+            metadata["window_platt"] = dict(
+                zip(("slope", "intercept", "epsilon"), self._window_platt)
+            )
         if self.global_catalog:
             metadata["scope"] = "global"
             metadata["classes"] = [

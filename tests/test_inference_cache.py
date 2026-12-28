@@ -45,8 +45,8 @@ def recordings(tmp_path, monkeypatch):
             scores = np.tile(np.array([0.9, 0.7], dtype=np.float32), (10, 1))
             return (scores, np.ones(10, dtype=bool)) if return_coverage else scores
 
-        def save_manifest(self, path):
-            pass
+        def save_manifest(self, path, *, metadata=None):
+            self.metadata = metadata
 
     monkeypatch.setattr(analyzer, "Predictor", Predictor)
 
@@ -54,6 +54,7 @@ def recordings(tmp_path, monkeypatch):
         *,
         include=None,
         threshold=0.5,
+        segment_len=None,
         threads=1,
         cache=True,
         count=1,
@@ -73,6 +74,7 @@ def recordings(tmp_path, monkeypatch):
         cfg.audio.choose_channel = choose_channel
         cfg.infer.num_threads = threads
         cfg.infer.min_score = threshold
+        cfg.infer.segment_len = segment_len
         cfg.train.sed_fps = 10
         worker = analyzer.Analyzer(cfg, include)
         events.clear()
@@ -328,3 +330,26 @@ def test_lazy_low_band_uses_same_preferred_channel(monkeypatch, count, split):
     audio.load.assert_called_once_with("test.wav", keep_alternate=split)
     assert audio.alternate is None
     manager.low_band.cache_scores.assert_called_once_with("test.wav", 0, audio)
+
+
+def test_window_calibration_reuses_frames_and_preserves_variable_labels(recordings):
+    root, events, run = recordings
+    _, variable = run(threshold=0.8)
+    assert [d.score for d in variable.detections] == pytest.approx([0.9, 0.9])
+    worker, cached = run(segment_len=4, threshold=0.8)
+    assert worker.cache_hits == 2 and not events
+    assert not cached.detections
+    _, fresh = run(
+        segment_len=4, threshold=0.5, cache=False, rtypes=["frames", "audacity"]
+    )
+    assert len(fresh.detections) == 2
+    with np.load(root.parent / "a_frames.npz") as data:
+        np.testing.assert_allclose(data["scores"], np.tile([0.9, 0.7], (10, 1)))
+    _, hit = run(segment_len=4)
+    assert not events
+    assert [d.score for d in hit.detections] == pytest.approx(
+        [d.score for d in fresh.detections], abs=0.0005
+    )
+    assert all(0.73 < d.score < 0.75 for d in fresh.detections)
+    _, again = run(threshold=0.8)
+    assert_cached_result(again, variable)

@@ -373,7 +373,8 @@ The `analyze` command requires an input path, supplied either as a positional ar
 * `--exclude <text file>`
     * Path to text file listing common names of classes to exclude. If specified, include all other species. Review the default file in data/exclude.txt, and be sure to specify classes such as Noise and Other, which should always be excluded.
 * `--seg <seconds>`
-    * Specify this if you want fixed-length output labels. Otherwise, variable-length labels are generated.
+    * Specify this if you want fixed-length output labels. Otherwise, variable-length labels are generated. For each species, all model combinations use 75% of the highest frame score and 25% of the second highest in each window. The frames can be nonconsecutive. A one-frame window uses that frame as its pooled score.
+    * In Canada, `--seg 4` automatically applies [window calibration](region-data/canada/README.md#four-second-window-calibration) after pooling and before the confidence threshold. The fit depends on the model combination and number of HawkEars models. BirdNET combinations require one-second overlap. Variable-length labels and frame exports are unchanged.
 * `--min-label-length <seconds>`
     * Exclude variable-length labels shorter than this duration. Must be a positive multiple of 0.25 seconds and cannot exceed `--max-label-length`. Cannot be combined with `--seg`.
 * `--max-label-length <seconds>`
