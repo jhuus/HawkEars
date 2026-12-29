@@ -409,7 +409,7 @@ The following are "flag" options, which are used with no corresponding parameter
 * `--recurse`
     * If specified, process sub-directories of the input directory.
 * `--top`
-    * If specified, show the top scores for the first spectrogram, then stop.
+    * Analyze only the first window of the first recording (3 seconds by default), beginning at `--start` or 0. Show up to 10 peak scores. All models in an ensemble share the same clip and the ranking uses combined frame scores. Scores can differ from full analysis because the models have no surrounding audio. Labels cover only the preview and use recording-relative timestamps. Incompatible with `--rtype frames` and `--songs-only`.
 * `--debug`
     * If specified, turn on debug logging.
 * `--low-band`

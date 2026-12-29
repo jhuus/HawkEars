@@ -709,3 +709,102 @@ def test_heuristics_loader_respects_scope_mode_and_explicit_null():
     worker.global_catalog = None
     worker.cfg.hawkears.heuristics_manager = None
     assert worker._load_heuristics_manager(None) is None
+
+
+def test_top_scores_use_only_available_peaks_in_first_window(caplog):
+    from hawkears.core.analyzer import _show_top_scores
+
+    labeler = SimpleNamespace(_get_names=lambda: ["A", "B", "C", "D"])
+    scores = np.array([[0.4, 0.2, -1, 0], [0.1, 0.7, -1, 0]])
+    with caplog.at_level("INFO"):
+        _show_top_scores(labeler, scores)
+        _show_top_scores(labeler, scores[:0])
+    assert caplog.messages == ["B: 0.7000", "A: 0.4000", "D: 0.0000"]
+
+
+@pytest.mark.parametrize(
+    "mode", ["HE", "BN", "BC", "HE+BN", "HE+BC", "BN+BC", "HE+BN+BC"]
+)
+def test_top_preview_for_each_model_mode(tmp_path, monkeypatch, caplog, mode):
+    from hawkears.core import analyzer as module
+    from hawkears.core.config import HawkEarsBaseConfig
+
+    cfg = HawkEarsBaseConfig()
+    cfg.infer.max_models = 1
+    cfg.infer.num_threads = 2
+    cfg.infer.label_field = "codes"
+    cfg.train.sed_fps = 4
+    cfg.audio.spec_duration = 3
+    worker = Analyzer.__new__(Analyzer)
+    worker.cfg = cfg
+    worker._progress_lock = threading.Lock()
+    worker.model_families = module.parse_model_mode(mode)
+    worker._weight_overrides = {}
+    worker._birdnet_snapshot = worker._birdcode_mapping = None
+    worker._external_platt = {family: (1, 0, 1e-7) for family in worker.model_families}
+    entry = SimpleNamespace(
+        name="Bird", code="A", model_code="A", alt_name=None, alt_code=None
+    )
+    worker.class_mgr = SimpleNamespace(cfg=cfg, all_classes=lambda: [entry])
+    worker._load_heuristics_manager = lambda *args: None
+    worker._update_frame_map = lambda *args: None
+    worker._save_external_manifest = lambda *args, **kwargs: None
+    monkeypatch.setattr(module.util, "get_device", lambda: "cpu")
+    clip = (np.zeros((2, 24000), dtype=np.float32), 8000)
+    reads = []
+
+    def read_window(path, start, duration):
+        reads.append((path, start, duration))
+        return clip
+
+    monkeypatch.setattr(module, "decode_window", read_window)
+
+    def hawk_scores(path, starts, *, decoded_audio, return_coverage):
+        assert starts == [0.0] and decoded_audio is clip and return_coverage
+        return hawk, coverage
+
+    coverage = np.ones(12, dtype=bool)
+    hawk = np.full((12, 1), 0.2)
+    predictor = SimpleNamespace(
+        cfg=cfg,
+        class_codes=["A"],
+        _get_names=lambda: ["A"],
+        audio=SimpleNamespace(load_error=None, seconds=lambda: 3),
+        get_overlapping_scores=hawk_scores,
+        save_manifest=lambda path: None,
+    )
+    monkeypatch.setattr(module, "Predictor", lambda *args, **kwargs: predictor)
+
+    def backend(score):
+        result = SimpleNamespace(
+            scores=np.full((12, 1), score),
+            frame_coverage=coverage,
+            class_coverage=np.ones(1, dtype=bool),
+        )
+
+        def get_frame_map(
+            path, *, decoded_audio, start_seconds, recording_duration_sec
+        ):
+            assert decoded_audio is clip and start_seconds == 0
+            return result
+
+        return SimpleNamespace(get_frame_map=get_frame_map), {}
+
+    monkeypatch.setattr(module, "load_birdnet", lambda *args, **kwargs: backend(0.5))
+    monkeypatch.setattr(module, "load_birdcode", lambda *args, **kwargs: backend(0.8))
+    with caplog.at_level("INFO"):
+        worker.run(
+            str(tmp_path),
+            str(tmp_path),
+            [],
+            top=True,
+            start_seconds=3600.5,
+            quiet=True,
+            recording_paths_override=[tmp_path / "a.wav", tmp_path / "b.wav"],
+        )
+    assert reads == [(str(tmp_path / "a.wav"), 3600.5, 3)]
+    assert worker.audio_seconds == 3
+    values = {"HE": 0.2, "BN": 0.5, "BC": 0.8}
+    expected = np.mean([values[key] for key in mode.split("+")])
+    assert caplog.messages.count(f"A: {expected:.4f}") == 1
+    assert worker._completed_recordings == 1

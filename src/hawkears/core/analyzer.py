@@ -16,6 +16,7 @@ import pandas as pd
 
 from britekit import util
 from britekit.core.exceptions import InferenceError
+from britekit.core.frame_grid import frame_count
 
 from hawkears.core.frame_cache import CACHE_DIRECTORY, FrameData
 from hawkears.core.inference_cache import create_cache
@@ -28,6 +29,7 @@ from hawkears.core.analysis_result import (
     InferenceDetection,
 )
 from hawkears.core.occurrence_manager import OccurrenceManager
+from hawkears.core.preview import decode_window
 from hawkears.core.raven import write_raven_selection_table
 from hawkears.core.worker_models import Predictor, WorkerModelCache, main_model_options
 from hawkears.heuristics.base import HeuristicsManager
@@ -50,6 +52,18 @@ from hawkears.core.model_modes import (
 from hawkears.core.window_calibration import WindowScoreLabeler, window_calibration
 
 logger = logging.getLogger(__name__)
+
+
+def _show_top_scores(labeler, window: np.ndarray) -> None:
+    """Rank the first window by peak score, excluding missing evidence (-1)."""
+    if not len(window):
+        return
+
+    peaks = window.max(axis=0)
+    names = labeler._get_names()
+    for index in np.argsort(-peaks, kind="stable")[:10]:
+        if peaks[index] >= 0:
+            logging.info("%s: %.4f", names[index], peaks[index])
 
 
 def output_recording_names(paths: Sequence[str], input_root: Path) -> dict[str, str]:
@@ -306,7 +320,7 @@ class Analyzer:
         - output_path (str): Where to write the output.
         - start_seconds (float): Where to start processing each recording, in seconds from start.
         - thread_num (int): Thread number
-        - top (bool): If true, show the top scores for the first spectrogram, then return.
+        - top (bool): Show the highest peak scores in the first window.
         - progress (rich.progress.Progress, optional): Progress bar instance for status updates.
         - task_id: Task ID for the progress bar.
         - file_sizes (dict, optional): Mapping of recording_path to file size in bytes.
@@ -326,7 +340,15 @@ class Analyzer:
                 self.songs_only_root, self.cfg, self.class_mgr, self.song_cache
             )
         cache = self.frame_cache
-        predictor = labeler = projection = weights = first_frame = None
+        # Preview inference uses a clip-local grid. Restore the source offset
+        # only when writing labels or returning detections.
+        offset = start_seconds if top else 0.0
+        if top:
+            start_seconds = 0.0
+        first_frame = (
+            frame_count(start_seconds, self.cfg.train.sed_fps) if start_seconds else 0
+        )
+        predictor = labeler = projection = weights = None
         external = {}
         mappings = {}
         decode_errors = ()
@@ -334,7 +356,7 @@ class Analyzer:
         initialized = False
 
         def initialize_predictors():
-            nonlocal predictor, labeler, projection, weights, first_frame
+            nonlocal predictor, labeler, projection, weights
             nonlocal external, mappings, decode_errors, codes, initialized
             predictor = (
                 Predictor(
@@ -353,10 +375,6 @@ class Analyzer:
             ):
                 labeler = self._score_labeler(self.class_mgr.all_classes())
             if self.global_catalog or self.model_families != ("hawkears",):
-                from britekit.core.frame_grid import frame_count
-
-                # Staggered HawkEars windows can extend before the requested start.
-                first_frame = frame_count(start_seconds, self.cfg.train.sed_fps)
                 classes = self.class_mgr.all_classes()
                 codes = [entry.model_code for entry in classes]
                 if self.global_catalog and predictor is not None:
@@ -422,6 +440,9 @@ class Analyzer:
 
         if "hawkears" not in self.model_families:
             initial_start_times = []
+        elif top:
+            # Every HawkEars model scores the same single window.
+            initial_start_times = [0.0]
         elif self.cfg.infer.max_models == 12:
             # models will be paired up, 6 per segment at 1/2-second intervals
             initial_start_times = util.get_range(start_seconds, end_offset, 0.5)
@@ -502,11 +523,17 @@ class Analyzer:
                 if not initialized:
                     initialize_predictors()
                 coverage = available = None
-                if len(self.model_families) > 1:
+                if top or len(self.model_families) > 1:
                     from britekit.core.audio import decode_audio
 
                     try:
-                        decode_options["decoded_audio"] = decode_audio(recording_path)
+                        decode_options["decoded_audio"] = (
+                            decode_window(
+                                recording_path, offset, self.cfg.audio.spec_duration
+                            )
+                            if top
+                            else decode_audio(recording_path)
+                        )
                     except (OSError, RuntimeError, ValueError) as exc:
                         if not skip_unreadable:
                             raise InferenceError(
@@ -520,12 +547,9 @@ class Analyzer:
                         continue
                 if predictor is None:
                     frame_map = None
-                elif top:
-                    _, frame_map, _ = predictor.get_recording_scores(recording_path)
-                    if projection is not None and frame_map is not None:
-                        coverage = np.ones(len(frame_map), dtype=bool)
                 elif (
-                    self.do_frames
+                    top
+                    or self.do_frames
                     or cache is not None
                     or external
                     or projection
@@ -727,14 +751,7 @@ class Analyzer:
                 # Keep missing evidence below even a zero detection threshold.
                 frame_map[~available] = -1
             if top:
-                start_frame = int(start_seconds * predictor.cfg.train.sed_fps)
-                if projection:
-                    count = int(self.cfg.train.sed_fps * self.cfg.audio.spec_duration)
-                    peaks = frame_map[start_frame : start_frame + count].max(axis=0)
-                    for idx in np.argsort(-peaks)[:10]:
-                        logging.info("%s: %.4f", labeler._get_names()[idx], peaks[idx])
-                else:
-                    predictor.show_scores(None, frame_map[start_frame:])
+                _show_top_scores(labeler, frame_map)
 
             # update scores before output
             rarities_frame_map = self._update_frame_map(frame_map, recording_path)
@@ -750,7 +767,7 @@ class Analyzer:
             if self.do_audacity:
                 file_path = str(Path(output_path) / f"{recording_stem}_scores.txt")
                 Path(file_path).parent.mkdir(parents=True, exist_ok=True)
-                self._save_audacity_labels(labeler, frame_map, file_path)
+                self._save_audacity_labels(labeler, frame_map, file_path, offset=offset)
 
                 if rarities_frame_map is not None:
                     rarities_dir = str(Path(output_path) / "rarities")
@@ -759,7 +776,7 @@ class Analyzer:
                     file_path = str(Path(rarities_dir) / f"{recording_stem}_scores.txt")
                     Path(file_path).parent.mkdir(parents=True, exist_ok=True)
                     self._save_audacity_labels(
-                        labeler, rarities_frame_map, file_path, False
+                        labeler, rarities_frame_map, file_path, False, offset=offset
                     )
 
             dataframe = None
@@ -770,7 +787,7 @@ class Analyzer:
                 or self.recording_callback is not None
             ):
                 dataframe = labeler.get_dataframe(None, frame_map, None, recording_stem)
-                dataframe = self._filter_output_dataframe(dataframe)
+                dataframe = self._filter_output_dataframe(dataframe, offset)
                 dataframe = self._split_long_dataframe_labels(dataframe)
                 dataframe = self._filter_short_dataframe_labels(dataframe)
 
@@ -791,7 +808,7 @@ class Analyzer:
                     else None
                 )
                 if rarities_df is not None:
-                    rarities_df = self._filter_output_dataframe(rarities_df)
+                    rarities_df = self._filter_output_dataframe(rarities_df, offset)
                     rarities_df = self._split_long_dataframe_labels(rarities_df)
                     rarities_df = self._filter_short_dataframe_labels(rarities_df)
                 with self._dataframes_lock:
@@ -815,9 +832,6 @@ class Analyzer:
             self._recording_finished(
                 recording_path, progress_callback, audio_seconds, cached=not cache_miss
             )
-
-            if top:
-                break
 
         if thread_num == 1:
             if (
@@ -992,6 +1006,8 @@ class Analyzer:
         frame_map,
         file_path: str,
         write_empty_file: bool = True,
+        *,
+        offset: float = 0.0,
     ) -> None:
         """
         Convert frame-level scores to Audacity labels and write to file_path.
@@ -1024,12 +1040,12 @@ class Analyzer:
             with open(file_path, "w") as out_file:
                 for name in sorted(labels):
                     for label in labels[name]:
-                        text = f"{label.start_time:.2f}\t{label.end_time:.2f}\t{name};{label.score:.3f}\n"
+                        text = f"{label.start_time + offset:.2f}\t{label.end_time + offset:.2f}\t{name};{label.score:.3f}\n"
                         out_file.write(text)
         except (IOError, OSError) as e:
             raise Exception(f"Failed to write Audacity labels to {file_path}: {str(e)}")
 
-    def _filter_output_dataframe(self, dataframe):
+    def _filter_output_dataframe(self, dataframe, offset=0.0):
         """Remove labels excluded from output, including zero-threshold padding."""
         if dataframe.empty:
             return dataframe
@@ -1037,6 +1053,8 @@ class Analyzer:
         if self.cfg.infer.min_score <= 0:
             included &= dataframe["score"] > 0
         filtered = dataframe.loc[included].copy()
+        if offset:
+            filtered[["start_time", "end_time"]] += offset
         filtered["name"] = filtered["name"].map(self.class_mgr.effective_label)
         return filtered.reset_index(drop=True)
 
@@ -1212,7 +1230,7 @@ class Analyzer:
         - date (str): If specified, recording date or "file" to get dates from filenames.
         - start_seconds (float): Where to start processing each recording, in seconds.
         - recurse (bool): If specified, process sub-directories of the input directory.
-        - top (bool): If true, show the top scores for the first spectrogram, then stop.
+        - top (bool): Analyze one window of the first recording and report up to 10 peak scores.
         - return_results (bool): Return detections directly instead of relying on output files.
         - progress_callback: Called initially and whenever a recording finishes.
         - recording_callback: Called with detections after each recording completes.
@@ -1271,10 +1289,8 @@ class Analyzer:
         self.do_audacity = False
         self.do_raven = False
         self.do_frames = "frames" in rtypes
-        if top and (self.do_frames or self.model_families != ("hawkears",)):
-            raise ValueError(
-                "--top requires HawkEars-only mode and a label output format."
-            )
+        if top and self.do_frames:
+            raise ValueError("--top cannot be combined with frame output.")
         for val in rtypes:
             if val.startswith("aud"):
                 self.do_audacity = True
@@ -1319,6 +1335,8 @@ class Analyzer:
                 self.cfg, self.class_mgr, recording_paths, date
             )
 
+        if top:
+            recording_paths = recording_paths[:1]
         self._output_names = output_recording_names(recording_paths, input_root)
         self.dataframes = []
         self.rarities_dataframes = []

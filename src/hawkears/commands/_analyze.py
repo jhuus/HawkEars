@@ -152,7 +152,7 @@ def analyze(
       In Canada, "codes" uses species codes and "alt_codes" uses eBird codes where available,
       otherwise species codes.
     - recurse (bool, optional): If true, process sub-directories of the input directory.
-    - top (bool, optional): If true, show the top scores for the first spectrogram, then stop.
+    - top (bool, optional): Analyze one window of the first recording and report up to 10 peak scores.
     - low_band (bool, optional): If specified, override the default setting to enable or disable the low-band classifier.
     - quiet (bool): If true, suppress most console messages.
     - return_results (bool): If true, return structured detections directly.
@@ -237,10 +237,8 @@ def analyze(
             ):
                 logging.error(f"Error. invalid rtype value: {val}")
                 return None
-        if top and ("frames" in rtypes or families != ("hawkears",)):
-            raise ValueError(
-                "--top requires HawkEars-only mode and a label output format."
-            )
+        if top and "frames" in rtypes:
+            raise ValueError("--top cannot be combined with frame output.")
 
         valid_labels = {"codes", "names", "alt_codes", "alt_names"}
         label_map = {
@@ -630,7 +628,7 @@ def analyze(
     "--top",
     "top",
     is_flag=True,
-    help="If specified, show the top scores for the first spectrogram, then stop.",
+    help="Analyze only one window of the first recording, beginning at --start, and show up to 10 peak scores.",
 )
 @click.option(
     "--debug",
