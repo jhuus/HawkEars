@@ -53,6 +53,7 @@ def default_data_directory(
     environ: Mapping[str, str] | None = None,
     platform: str | None = None,
     home: Path | None = None,
+    application_name: str = APPLICATION_NAME,
 ) -> Path:
     """Return the platform-standard default for writable HawkEars data."""
     env = os.environ if environ is None else environ
@@ -61,12 +62,12 @@ def default_data_directory(
 
     if current_platform == "win32":
         base = Path(env.get("LOCALAPPDATA", user_home / "AppData" / "Local"))
-        return base / APPLICATION_NAME
+        return base / application_name
     if current_platform == "darwin":
-        return user_home / "Library" / "Application Support" / APPLICATION_NAME
+        return user_home / "Library" / "Application Support" / application_name
 
     base = Path(env.get("XDG_DATA_HOME", user_home / ".local" / "share"))
-    return base / APPLICATION_NAME.lower()
+    return base / application_name.lower()
 
 
 def resolve_application_paths(

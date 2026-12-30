@@ -21,7 +21,11 @@ The HawkEars GUI provides a project-based workflow for analyzing recordings, rev
 
 This guide describes the current source build. The [Windows 2.3 installer](https://github.com/jhuus/HawkEars/releases/download/2.3.0/HawkEars-2.3.0-Windows-x64.exe) predates the global GUI. For a Python installation, run `hawkears init` to set up a new data directory and `hawkears gui` to launch. Full coverage of the 431 Canadian targets requires HawkEars 2.4 checkpoints. The default setup includes the 2.4 main, low-band and songs-only models. When upgrading, select your existing data directory in setup to install missing or outdated bundles.
 
-**Back up older projects before opening them.** HawkEars upgrades the file in place. Projects created before scope selection retain Canada / Northern USA scope. Keep the backup if you need to return to an earlier release.
+**Upgrading from HawkEars 2.3?** When 2.4 finds projects it can copy, it offers to copy them on startup. Select the projects you want and choose **Copy projects**. If you skip this step, choose **Copy projects from HawkEars 2.3…** from the sidebar project menu or the File menu. Use **Add projects…** for files outside the old projects folder and recent projects list.
+
+Copies go into the 2.4 projects folder and appear in Recent projects. Existing files are never replaced. The copies include analysis results and reviews. Both versions still use the original audio files, so keep those in place. Changes to a project in one version do not sync to the other.
+
+**Back up older projects before opening them directly.** HawkEars upgrades the file in place. Projects created before scope selection retain Canada / Northern USA scope. Keep the backup if you need to return to an earlier release.
 
 A HawkEars project is stored in a `.hawkears` file. The project contains settings, analysis runs, detections, review queues and review history. It does not contain copies of the audio recordings, so do not move or delete the recordings after adding their directory to a project.
 

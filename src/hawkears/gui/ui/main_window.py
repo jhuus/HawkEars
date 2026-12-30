@@ -93,6 +93,8 @@ from hawkears.core.model_modes import parse_model_mode
 from hawkears.gui.services.model_coverage import check_models
 from hawkears.gui.ui.model_coverage import CoveragePanel
 from hawkears.gui.ui.setup_dialog import SetupDialog
+from hawkears.gui.services.project_copy import legacy_projects, target_exists
+from hawkears.gui.ui.project_copy_dialog import ProjectCopyDialog
 from hawkears.gui.database import InvalidProjectError, MigrationError, ProjectDatabase
 from hawkears.gui.database.records import (
     AnalysisRunSummary,
@@ -4081,7 +4083,18 @@ class MainWindow(QMainWindow):
         quit_action = QAction(self.tr("Quit"), self)
         quit_action.setShortcut("Ctrl+Q")
         quit_action.triggered.connect(QApplication.quit)
-        file_menu.addActions([new_action, open_action, self.close_project_action])
+        self.copy_projects_action = QAction(
+            self.tr("Copy projects from HawkEars 2.3…"), self
+        )
+        self.copy_projects_action.triggered.connect(self._copy_projects)
+        file_menu.addActions(
+            [
+                new_action,
+                open_action,
+                self.copy_projects_action,
+                self.close_project_action,
+            ]
+        )
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
 
@@ -4534,12 +4547,51 @@ class MainWindow(QMainWindow):
                 index == 0 or (index == 1 and analysis_ready) or has_completed_run
             )
 
+    def offer_project_copy(self) -> None:
+        """Offer legacy projects once, after setup and on a normal launch."""
+        self._copy_projects(automatic=True)
+
+    def _copy_projects(self, *, automatic: bool = False) -> None:
+        settings = QSettings()
+        key = "offeredProjectCopy23"
+        if automatic and settings.value(key, False, type=bool):
+            return
+        directory = self._application_paths.projects_directory
+        sources = legacy_projects()
+        if automatic and not any(
+            not target_exists(directory / p.name) for p in sources
+        ):
+            return
+        dialog = ProjectCopyDialog(self, sources, directory)
+        settings.setValue(key, True)
+        dialog.exec()
+        worker = dialog.worker
+        dialog.deleteLater()
+        if worker is None:
+            return
+        worker.wait()
+        for path in reversed(worker.copied):
+            self._remember_project(path)
+        self._refresh_welcome_recent_projects()
+        summary = self.tr("Projects copied: %1").replace("%1", str(len(worker.copied)))
+        if worker.errors:
+            QMessageBox.warning(
+                self,
+                self.tr("Some projects could not be copied"),
+                summary + "\n\n" + "\n".join(worker.errors),
+            )
+        else:
+            QMessageBox.information(
+                self, self.tr("Projects copied"), summary + "\n" + str(directory)
+            )
+
     def _populate_project_menu(self) -> None:
         self.project_menu.clear()
         new_action = self.project_menu.addAction(self.tr("New project…"))
         new_action.triggered.connect(self._create_project)
         open_action = self.project_menu.addAction(self.tr("Open project…"))
         open_action.triggered.connect(self._open_project)
+        self.project_menu.addAction(self.copy_projects_action)
 
         recent_paths = self._recent_projects()
         if recent_paths:

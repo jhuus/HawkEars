@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     log_path = configure_diagnostics()
     logger = logging.getLogger(__name__)
     try:
-        from PySide6.QtCore import QCoreApplication, QSettings
+        from PySide6.QtCore import QCoreApplication, QSettings, QTimer
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtWidgets import QApplication, QMessageBox
     except ImportError:
@@ -134,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         logger.warning("Could not configure Windows taskbar integration", exc_info=True)
     window.show()
+    if initial_project is None:
+        QTimer.singleShot(0, window.offer_project_copy)
     logger.info("Main window shown")
     result = app.exec()
     logger.info("GUI event loop exited with status %d", result)
