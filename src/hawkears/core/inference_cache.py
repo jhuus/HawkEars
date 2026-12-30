@@ -33,6 +33,17 @@ def _models(directory, count, backend):
     return [checkpoint_identity(path) for path in files]
 
 
+def _hawkears_backend(cfg, device):
+    if cfg.infer.coreml:
+        return "coreml", {
+            "coreml_compute_units": cfg.infer.coreml_compute_units,
+            "coreml_block_size": cfg.infer.coreml_block_size,
+        }
+    if device == "cpu" and find_spec("openvino") is not None:
+        return "openvino", {"openvino_block_size": cfg.infer.openvino_block_size}
+    return device, {}
+
+
 def create_cache(analyzer, root, start_seconds):
     cfg = analyzer.cfg
     settings = cfg.hawkears
@@ -41,32 +52,27 @@ def create_cache(analyzer, root, start_seconds):
     mappings = {}
     calibration = dict(analyzer._external_platt)
     device = util.get_device()
-    backend = device
-    if cfg.infer.coreml:
-        backend = "coreml"
-    elif device == "cpu" and find_spec("openvino") is not None:
-        backend = "openvino"
     inference = {
-        "backend": backend,
+        "backends": {family: device for family in families},
         "audio": util.cfg_to_pure(cfg.audio),
         **{
             key: getattr(cfg.infer, key, None)
             for key in (
                 "autocast",
-                "coreml_compute_units",
-                "coreml_block_size",
                 "audio_power",
                 "staggered_hop_seconds",
                 "overlap",
                 "scaling_coefficient",
                 "scaling_intercept",
                 "block_size",
-                "openvino_block_size",
             )
         },
     }
     count = 0
     if "hawkears" in families:
+        backend, options = _hawkears_backend(cfg, device)
+        inference["backends"]["hawkears"] = backend
+        inference.update(options)
         inference["hawkears_preprocessing"] = main_model_options(cfg)
         count = cfg.infer.max_models or 0
         checkpoints["hawkears"] = _models(cfg.misc.ckpt_folder, count, backend)
@@ -127,12 +133,15 @@ def create_cache(analyzer, root, start_seconds):
     )
 
 
-def create_song_cache(cache: FrameCache, data_root: Path):
+def create_song_cache(cache: FrameCache, data_root: Path, cfg):
     from hawkears.core.frame_cache import SongCache
     from hawkears.core.songs_only import song_thresholds
 
+    # Song filtering uses a HawkEars model even in BirdCODE/BirdNET-only runs.
+    backend, options = _hawkears_backend(cfg, util.get_device())
+
     def identity():
         folder = data_root / SONGS_ONLY_DIRECTORY
-        return _models(folder, None, cache.config.inference["backend"])
+        return {"backend": backend, **options, "models": _models(folder, None, backend)}
 
     return SongCache(cache, tuple(song_thresholds()), identity)

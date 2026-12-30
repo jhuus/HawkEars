@@ -221,7 +221,7 @@ def test_init_installs_compact_occurrence_and_location_catalog(tmp_path, monkeyp
     manifest = json.loads((tmp_path / "data" / "models.json").read_text())
     assert manifest["format_version"] == 2
     assert manifest["package_region"] == "canada"
-    assert manifest["bundles"]["main"]["version"] == "2.4.0"
+    assert manifest["bundles"]["main"]["version"] == "2.4.1"
     assert manifest["bundles"]["main"]["path"] == "data/ckpt"
     assert manifest["bundles"]["low_band"]["version"] == "2.4.0"
     assert manifest["bundles"]["low_band"]["path"] == "data/ckpt-low-band"
@@ -247,6 +247,34 @@ def test_api_init_adopts_complete_legacy_models_without_downloading(
     assert downloads == []
     manifest = json.loads((tmp_path / "data" / "models.json").read_text())
     assert manifest["format_version"] == 2
+
+
+def test_upgrade_from_240_refreshes_only_main_models(tmp_path, install_song_files):
+    install_song_files(tmp_path)
+    data = tmp_path / "data"
+    for name in ("ckpt", "ckpt-low-band"):
+        directory = data / name
+        directory.mkdir(parents=True)
+        (directory / "model.ckpt").touch()
+    manifest = data / "models.json"
+    initializer.initialize(tmp_path, downloader=lambda *_: None)
+    installed = json.loads(manifest.read_text())
+    installed["bundles"]["main"]["version"] = "2.4.0"
+    manifest.write_text(json.dumps(installed))
+    assert initializer.get_initialization_status(tmp_path).outdated_bundles == ("main",)
+    downloads = []
+
+    def record_download(url, destination):
+        downloads.append((url, destination))
+
+    initializer.initialize(tmp_path, downloader=record_download)
+    initializer.initialize(tmp_path, downloader=record_download)
+    assert downloads == [
+        (
+            "https://github.com/jhuus/HawkEars/releases/download/2.4.1-main-models/main-models-2.4.1.zip",
+            data / "ckpt",
+        )
+    ]
 
 
 def test_cli_init_replaces_existing_models(tmp_path, monkeypatch):

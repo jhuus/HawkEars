@@ -222,3 +222,24 @@ def test_birdnet_uses_logit_pooling(monkeypatch):
     cfg = HawkEarsBaseConfig()
     load_birdnet(cfg, ["A"], ("test.pt", {}, 1, {"A": 0}), device="cpu")
     assert predictor.call_args.kwargs["overlap_pooling"] == "logit"
+
+
+def test_external_predictors_keep_mps_with_coreml_enabled(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from hawkears.core.config_loader import get_config
+    from hawkears.core.model_modes import load_birdcode, load_birdnet
+
+    monkeypatch.setattr("britekit.util.get_device", lambda: "mps")
+    birdcode, birdnet = Mock(), Mock()
+    monkeypatch.setattr("britekit.BirdCodePredictor", birdcode)
+    monkeypatch.setattr("britekit.BirdNetPredictor", birdnet)
+    cfg = get_config(data_root=tmp_path)
+    assert cfg.infer.coreml
+    cfg.hawkears.birdcode_checkpoint = str(tmp_path)
+    (tmp_path / "checkpoint").mkdir()
+    for name in ("config.json", "checkpoint/best_model.pt", "checkpoint/labels.txt"):
+        (tmp_path / name).touch()
+    load_birdcode(cfg, ["A"], mapping={"format_version": 1, "classes": {}})
+    load_birdnet(cfg, ["A"], ("test.pt", {}, 1, {"A": 0}))
+    assert birdcode.call_args.kwargs["device"] == "mps"
+    assert birdnet.call_args.kwargs["device"] == "mps"

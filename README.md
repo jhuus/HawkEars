@@ -435,6 +435,8 @@ Unless `--quiet` is set, `hawkears analyze` reports four measurements for a succ
 ## Configuration
 HawkEars is based on [BriteKit](https://github.com/jhuus/BriteKit/) and extends its [YAML](https://yaml.org/)-based configuration system. The `analyze` command reads `yaml/default.yaml` from the working directory, falling back to the [packaged defaults](install/canada/yaml/default.yaml). It then applies [CPU overrides](install/canada/yaml/default-cpu.yaml) for CPU inference or [Apple Metal overrides](install/canada/yaml/default-mps.yaml) for Metal inference, again preferring files in the working directory.
 
+On MPS, HawkEars uses Core ML by default, including for low-band and songs-only models. This requires Apple Silicon, macOS 14 or later, and matching `.mlpackage` directories beside the checkpoints. Set `infer.coreml` to `false` in your MPS or per-run YAML to use PyTorch MPS instead. BirdCODE and BirdNET always use PyTorch on MPS, including in combined runs.
+
 Any parameters in the audio, infer or misc groups override corresponding BriteKit defaults. The hawkears group contains HawkEars-specific parameters.
 
 For settings in the audio, infer and misc sections, refer to the [BriteKit documentation](https://github.com/jhuus/BriteKit/blob/master/config-reference.md). Common HawkEars-specific settings are listed below. See [HawkEarsConfig](src/hawkears/core/config.py) for all fields; the YAML files override its base defaults.

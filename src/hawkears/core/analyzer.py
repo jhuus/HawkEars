@@ -1278,7 +1278,7 @@ class Analyzer:
                     from hawkears.core.inference_cache import create_song_cache
 
                     self.song_cache = create_song_cache(
-                        self.frame_cache, songs_only_root
+                        self.frame_cache, songs_only_root, self.cfg
                     )
             except (OSError, ValueError, TypeError) as exc:
                 logger.warning("Frame cache unavailable: %s", exc)

@@ -282,6 +282,45 @@ def test_incremental_song_cache_and_model_replacement(recordings, monkeypatch):
     assert model.return_value.predict.call_count == 4
 
 
+@pytest.mark.parametrize("mode", ["he", "bc", "bn", "bc+bn", "he+bc+bn"])
+def test_mps_backend_cache_keys(tmp_path, monkeypatch, mode):
+    from hawkears.core import inference_cache
+    from hawkears.core.config_loader import get_config_with_dict
+    from hawkears.core.model_modes import parse_model_mode
+
+    monkeypatch.setattr(inference_cache.util, "get_device", lambda: "mps")
+    monkeypatch.setattr(inference_cache, "checkpoint_identity", lambda p: p.name)
+    families = parse_model_mode(mode)
+    worker = SimpleNamespace(
+        model_mode=mode,
+        model_families=families,
+        class_mgr=SimpleNamespace(
+            all_classes=lambda: [SimpleNamespace(model_code="AMRO")]
+        ),
+        global_catalog=None,
+        _external_platt={},
+        _hawk_platt=(1, 0, 1e-7),
+        _weight_overrides={},
+        _birdnet_snapshot=(None, {"birdnet": {}}),
+        _birdcode_mapping={},
+    )
+
+    def cache(**options):
+        worker.cfg = get_config_with_dict({"infer": options}, data_root=tmp_path)
+        return inference_cache.create_cache(worker, tmp_path, 0)
+
+    default = cache()
+    expected = {family: "mps" for family in families}
+    torch_cache = cache(coreml=False)
+    assert torch_cache.config.inference["backends"] == expected
+    if "hawkears" in families:
+        expected["hawkears"] = "coreml"
+    assert default.config.inference["backends"] == expected
+    assert (default.fingerprint != torch_cache.fingerprint) == ("hawkears" in families)
+    changed = cache(coreml_compute_units="cpu_and_gpu")
+    assert (default.fingerprint != changed.fingerprint) == ("hawkears" in families)
+
+
 @pytest.mark.parametrize("include_hawkears", [False, True])
 def test_low_band_cache_requires_hawkears(tmp_path, monkeypatch, include_hawkears):
     from hawkears.core import inference_cache

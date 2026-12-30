@@ -113,7 +113,16 @@ def test_file_list_ignores_unselected_and_reports_unknown_duration(
 
 def test_song_space_is_incremental_and_clearable(tmp_path, monkeypatch):
     cfg = CacheConfig(
-        "canada", "he", 1, {}, ("AMRO",), 4, {}, {}, {}, {"backend": "cuda"}
+        "canada",
+        "he",
+        1,
+        {},
+        ("AMRO",),
+        4,
+        {},
+        {},
+        {},
+        {"backends": {"hawkears": "cuda"}},
     )
     cache = FrameCache(tmp_path, cfg)
     monkeypatch.setattr(cache_space, "_cache_for_project", lambda *args: cache)

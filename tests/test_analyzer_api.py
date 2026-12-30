@@ -548,7 +548,9 @@ def test_default_ensemble_size(tmp_path, monkeypatch, device, expected):
         _analyze.analyze(
             input_path=str(tmp_path), data_root=tmp_path, quiet=True, raise_errors=True
         )
-        assert analyzer.call_args.args[0].infer.max_models == expected
+        infer = analyzer.call_args.args[0].infer
+        assert infer.max_models == expected
+        assert infer.coreml is (device == "mps")
 
 
 @pytest.mark.parametrize("workers", [1, 2])

@@ -4,6 +4,7 @@
 audio:
   choose_channel: true
 infer:
+  coreml: true
   max_models: 2
 hawkears:
   low_band_classifier: true

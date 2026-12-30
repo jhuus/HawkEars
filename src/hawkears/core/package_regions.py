@@ -81,9 +81,9 @@ PACKAGE_REGIONS: Mapping[str, PackageRegion] = MappingProxyType(
                     default_directory=Path("data/ckpt"),
                     config_section="misc",
                     config_key="ckpt_folder",
-                    version="2.4.0",
-                    url="https://github.com/jhuus/HawkEars/releases/download/2.4.0-main-models/main-models-2.4.0.zip",
-                    sha256="61ecf369df4f7c7d4fb8476c9b8aeac0b164754732328a3d1d6abf4f7ee442fd",
+                    version="2.4.1",
+                    url="https://github.com/jhuus/HawkEars/releases/download/2.4.1-main-models/main-models-2.4.1.zip",
+                    sha256="b5ffd7977a3b1afbbb9ae662ec7e0128fcfd44eef695ef778178639babcd651d",
                 ),
                 ModelBundle(
                     name="low_band",

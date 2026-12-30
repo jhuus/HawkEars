@@ -138,7 +138,9 @@ class CacheEstimate:
         # recording still missing evidence without running inference here.
         songs = cfg.scope == "canada" and self.settings.get("songs_only", False)
         if songs and self.song_cache is None:
-            self.song_cache = create_song_cache(self.cache, self.data_root)
+            self.song_cache = create_song_cache(
+                self.cache, self.data_root, get_config(data_root=self.data_root)
+            )
         total = self.cache.metadata_bytes_needed
         for path in paths:
             if self.cancelled.is_set():

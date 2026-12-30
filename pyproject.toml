@@ -24,6 +24,7 @@ classifiers = [
 ]
 dependencies = [
   "britekit>=2.0.0b7,<2.1",
+  "coremltools>=9,<10; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "click>=8.2,<8.4",
   "numpy>=2.0,<2.5; python_version < '3.14'",
   "numpy>=2.3.3,<2.5; python_version >= '3.14'",
