@@ -74,7 +74,9 @@ To upgrade an existing installation, type:
 ```
 pip install --upgrade hawkears
 ```
-For NVIDIA GPU acceleration in a Windows pip installation, install the CUDA-enabled PyTorch packages. The following command uses the [official PyTorch 2.8.0 CUDA 12.6 wheels](https://pytorch.org/get-started/previous-versions/):
+On Apple silicon, we recommend macOS 14 or newer and Python 3.11–3.13 for Core ML. On Python 3.14, HawkEars uses PyTorch on MPS by default. Audio decoding uses PyAV unless you install TorchCodec with `python -m pip install "britekit[torchcodec]"` on macOS 14 or newer.
+
+For NVIDIA GPU acceleration in a Windows pip installation with Python 3.11–3.13, install the CUDA-enabled PyTorch packages. The following command uses the [official PyTorch 2.8.0 CUDA 12.6 wheels](https://pytorch.org/get-started/previous-versions/):
 ```
 pip uninstall -y torch torchvision torchaudio
 pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu126

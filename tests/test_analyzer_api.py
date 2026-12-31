@@ -533,6 +533,7 @@ def test_scope_label_defaults(tmp_path, scope, mode, label, expected):
 
 @pytest.mark.parametrize("device, expected", [("cuda", 4), ("cpu", 2), ("mps", 2)])
 def test_default_ensemble_size(tmp_path, monkeypatch, device, expected):
+    monkeypatch.setattr("hawkears.core.config_loader.find_spec", lambda name: object())
     from unittest.mock import patch
 
     from hawkears.commands import _analyze

@@ -225,6 +225,7 @@ def test_birdnet_uses_logit_pooling(monkeypatch):
 
 
 def test_external_predictors_keep_mps_with_coreml_enabled(tmp_path, monkeypatch):
+    monkeypatch.setattr("hawkears.core.config_loader.find_spec", lambda name: object())
     from unittest.mock import Mock
     from hawkears.core.config_loader import get_config
     from hawkears.core.model_modes import load_birdcode, load_birdnet
@@ -243,3 +244,16 @@ def test_external_predictors_keep_mps_with_coreml_enabled(tmp_path, monkeypatch)
     load_birdnet(cfg, ["A"], ("test.pt", {}, 1, {"A": 0}))
     assert birdcode.call_args.kwargs["device"] == "mps"
     assert birdnet.call_args.kwargs["device"] == "mps"
+
+
+def test_mps_without_coremltools_uses_pytorch(tmp_path, monkeypatch):
+    from hawkears.core.config_loader import get_config, get_config_with_dict
+
+    monkeypatch.setattr("britekit.util.get_device", lambda: "mps")
+    monkeypatch.setattr("hawkears.core.config_loader.find_spec", lambda name: None)
+    cfg = get_config(data_root=tmp_path)
+    assert not cfg.infer.coreml
+    assert cfg.infer.max_models == 2
+    assert not get_config_with_dict(
+        {"infer": {"coreml": True}}, data_root=tmp_path
+    ).infer.coreml

@@ -2,6 +2,7 @@
 
 """Load configuration from a writable data root or packaged defaults."""
 
+from importlib.util import find_spec
 import logging
 from pathlib import Path
 from typing import cast, Optional
@@ -164,6 +165,13 @@ def get_config_with_dict(
             ),
         )
         _resolve_runtime_paths(base_config, root)
+    if (
+        device == "mps"
+        and base_config.infer.coreml
+        and find_spec("coremltools") is None
+    ):
+        logging.info("Core ML Tools unavailable, using PyTorch on MPS")
+        base_config.infer.coreml = False
     return base_config
 
 

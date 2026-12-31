@@ -284,6 +284,7 @@ def test_incremental_song_cache_and_model_replacement(recordings, monkeypatch):
 
 @pytest.mark.parametrize("mode", ["he", "bc", "bn", "bc+bn", "he+bc+bn"])
 def test_mps_backend_cache_keys(tmp_path, monkeypatch, mode):
+    monkeypatch.setattr("hawkears.core.config_loader.find_spec", lambda name: object())
     from hawkears.core import inference_cache
     from hawkears.core.config_loader import get_config_with_dict
     from hawkears.core.model_modes import parse_model_mode

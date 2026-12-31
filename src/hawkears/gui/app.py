@@ -88,6 +88,19 @@ def main(argv: list[str] | None = None) -> int:
     app.setWindowIcon(brand_icon())
     app.setStyleSheet(STYLESHEET)
 
+    from britekit.core.torch_compat import check_torch_versions
+
+    try:
+        check_torch_versions()
+    except RuntimeError as exc:
+        logger.error("%s", exc)
+        QMessageBox.critical(
+            None,
+            QCoreApplication.translate("Application", "Incompatible PyTorch packages"),
+            str(exc),
+        )
+        return 1
+
     if not is_application_ready(paths.data_root):
         setup = SetupDialog(paths.data_root)
         if setup.exec() != SetupDialog.DialogCode.Accepted:
