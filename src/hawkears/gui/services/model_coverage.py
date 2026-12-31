@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from inspect import signature
 import json
+import sys
 from pathlib import Path
 
 from britekit.core.exceptions import InferenceError
@@ -52,9 +53,32 @@ def birdcode_runtime_error(scope: str) -> str:
         )
         if "backbone_config_path" not in signature(loader).parameters:
             return "Missing local ConvNeXt configuration support."
+        # librosa's kaiser_best path needs the filter data as well as the
+        # Python module. The Windows build bundles these separately.
+        import resampy
+
+        resampy.filters.get_filter("kaiser_best")
     except Exception as exc:
         return str(exc) or type(exc).__name__
     return ""
+
+
+def birdcode_runtime_help(root: Path) -> str:
+    """Nuitka and frozen apps ship the loader and cannot repair it via pip."""
+    from PySide6.QtCore import QCoreApplication
+
+    tr = QCoreApplication.translate
+    if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        return tr(
+            "BirdCODE",
+            "Repair or reinstall the HawkEars application to restore the bundled BirdCODE runtime.",
+        )
+    return tr(
+        "BirdCODE",
+        "In the virtual environment used by HawkEars, run the following commands and restart the app.\n"
+        'hawkears init --models birdcode --dest "%1"\n'
+        'python -m pip install "resampy>=0.4.3,<0.5"',
+    ).replace("%1", str(root))
 
 
 def _checkpoint_rows(folder: Path, count: int, openvino: bool):
@@ -174,7 +198,10 @@ def check_models(
                 birdnet_codes = set(prepare_birdnet(cfg, mapping)[3])
             except (InferenceError, ValueError) as exc:
                 missing.add("birdnet")
-                errors.append(str(exc))
+                # A first install has no snapshot yet. Preserve diagnostics
+                # for corrupt snapshots and permission failures.
+                if not isinstance(exc.__cause__, FileNotFoundError):
+                    errors.append(str(exc))
     rows = None
     if "hawkears" in families:
         rows = _checkpoint_rows(
@@ -190,6 +217,9 @@ def check_models(
             runtime_error=runtime_error,
             error="\n".join(errors),
         )
+
+    if not species:
+        return ModelCheck(runtime_error=runtime_error)
 
     # Match the labels passed to analyze(). In Canada a combined run uses the
     # installed HE classes, while external-only runs use the regional CSV.

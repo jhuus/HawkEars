@@ -2,7 +2,6 @@
 
 import logging
 from pathlib import Path
-import sys
 from typing import Callable
 
 from PySide6.QtCore import Qt, QThreadPool, Signal, Slot
@@ -18,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from hawkears.gui.services.model_coverage import ModelCheck
+from hawkears.gui.services.model_coverage import ModelCheck, birdcode_runtime_help
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +117,11 @@ class CoveragePanel(QWidget):
                 .replace("%2", str(self._total))
             )
         if result.runtime_error:
-            lines.append(self.tr("BirdCODE needs its patched Python runtime."))
+            lines.append(
+                self.tr(
+                    "BirdCODE runtime unavailable. View details for repair instructions."
+                )
+            )
         text = "\n".join(lines)
         self.summary.setText(
             self.tr("Cannot resume. %1").replace("%1", text) if self._resume else text
@@ -156,13 +159,7 @@ class CoveragePanel(QWidget):
                 self.tr("Install BirdNET and verify its checkpoint and label mapping.")
             )
         if result.runtime_error:
-            messages.append(
-                self.tr("Use an application build with the BirdCODE runtime.")
-                if getattr(sys, "frozen", False)
-                else self.tr(
-                    'In the Python environment used by this app, run:\nhawkears init --models birdcode --dest "%1"'
-                ).replace("%1", str(self._root))
-            )
+            messages.append(birdcode_runtime_help(self._root))
             messages.append(result.runtime_error)
         if result.error:
             messages.append(result.error)

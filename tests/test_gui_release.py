@@ -181,3 +181,30 @@ def test_global_coverage_counts_only_completed_items(tmp_path):
     assert detected.recordings_detected == 1
     assert detected.detection_count == 2
     assert detected.detection_seconds == 1.5
+
+
+@pytest.mark.parametrize("scope", ["canada", "global"])
+def test_birdcode_checks_resampling_data(monkeypatch, scope):
+    def loader(*, backbone_config_path):
+        pytest.fail("preflight must not build a detector")
+
+    detector = SimpleNamespace(from_checkpoint_dir=loader)
+    monkeypatch.setitem(
+        sys.modules,
+        "sound_event_detection.models",
+        SimpleNamespace(FrameDetector=detector),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "sound_event_detection.models.frame_detector",
+        SimpleNamespace(create_detector_from_config=loader),
+    )
+
+    def missing(name):
+        raise FileNotFoundError(name)
+
+    filters = SimpleNamespace(get_filter=missing)
+    monkeypatch.setitem(sys.modules, "resampy", SimpleNamespace(filters=filters))
+    assert "kaiser_best" in model_coverage.birdcode_runtime_error(scope)
+    filters.get_filter = lambda name: object()
+    assert not model_coverage.birdcode_runtime_error(scope)

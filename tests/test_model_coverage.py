@@ -243,3 +243,23 @@ def test_remove_requires_confirmation_and_resume_uses_snapshot(
     finally:
         window.close()
         app.processEvents()
+
+
+def test_absent_birdnet_snapshot_is_not_a_verification_error(tmp_path, config):
+    result = checks.check_models(
+        tmp_path, {"model_mode": "birdnet"}, [], openvino=False
+    )
+    assert result.missing == {"birdnet"}
+    assert not result.error
+
+
+def test_birdnet_corruption_is_reported(tmp_path, config, monkeypatch):
+    def corrupt(*args):
+        raise checks.InferenceError("bad checkpoint checksum")
+
+    monkeypatch.setattr(checks, "prepare_birdnet", corrupt)
+    result = checks.check_models(
+        tmp_path, {"model_mode": "birdnet"}, [], openvino=False
+    )
+    assert result.missing == {"birdnet"}
+    assert "checksum" in result.error

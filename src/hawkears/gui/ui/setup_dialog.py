@@ -35,6 +35,7 @@ class SetupDialog(QDialog):
         model_name = {"birdcode": "BirdCODE", "birdnet": "BirdNET"}.get(
             models, "HawkEars"
         )
+        self._model_name = model_name
         self.setWindowTitle(
             self.tr("Install %1").replace("%1", model_name)
             if self._optional
@@ -87,7 +88,7 @@ class SetupDialog(QDialog):
         self.directory_field.setReadOnly(self._optional)
         self.browse_button.setVisible(not self._optional)
 
-        self.status = QLabel(self.tr("Ready to download HawkEars model files."))
+        self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         self.progress = QProgressBar()
@@ -131,7 +132,9 @@ class SetupDialog(QDialog):
 
         self._installed = False
         self._set_running(True)
-        self.status.setText(self.tr("Preparing HawkEars resources…"))
+        self.status.setText(
+            self.tr("Preparing %1 resources…").replace("%1", self._model_name)
+        )
         self.progress.setRange(0, 0)
         thread = QThread(self)
         runner = SetupRunner(self.data_directory, self._models)
@@ -171,16 +174,24 @@ class SetupDialog(QDialog):
                 self.progress.setRange(0, 0)
         elif update.stage == "models":
             self.progress.setRange(0, 0)
-            self.status.setText(self.tr("Starting model download…"))
+            self.status.setText(
+                self.tr("Starting %1 download…").replace("%1", self._model_name)
+            )
         elif update.stage in {"verify", "validate"}:
             self.progress.setRange(0, 0)
-            self.status.setText(self.tr("Verifying downloaded model files…"))
+            self.status.setText(
+                self.tr("Verifying %1 model files…").replace("%1", self._model_name)
+            )
         elif update.stage == "complete":
-            self.status.setText(self.tr("Finishing setup…"))
+            self.status.setText(
+                self.tr("Finishing %1 setup…").replace("%1", self._model_name)
+            )
 
     def _completed(self) -> None:
         self._installed = True
-        self.status.setText(self.tr("HawkEars setup is complete."))
+        self.status.setText(
+            self.tr("%1 setup is complete.").replace("%1", self._model_name)
+        )
         self.progress.setRange(0, 100)
         self.progress.setValue(100)
 
@@ -190,10 +201,14 @@ class SetupDialog(QDialog):
         self.progress.setValue(0)
 
     def _failed(self, message: str) -> None:
-        self.status.setText(self.tr("Setup could not be completed."))
+        self.status.setText(
+            self.tr("%1 setup could not be completed.").replace("%1", self._model_name)
+        )
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        QMessageBox.critical(self, self.tr("HawkEars setup failed"), message)
+        QMessageBox.critical(
+            self, self.tr("%1 setup failed").replace("%1", self._model_name), message
+        )
 
     def _thread_finished(self) -> None:
         if self._thread is not None:
@@ -212,8 +227,6 @@ class SetupDialog(QDialog):
         self.cancel_button.setText(
             self.tr("Cancel download") if running else self.tr("Cancel")
         )
-        if not running:
-            self._directory_changed()
 
     def _directory_changed(self) -> None:
         ready = not self._optional and is_application_ready(self.data_directory)
@@ -225,7 +238,11 @@ class SetupDialog(QDialog):
                 self.tr("This directory already contains a complete HawkEars setup.")
             )
         elif self._runner is None:
-            self.status.setText(self.tr("Ready to download HawkEars model files."))
+            self.status.setText(
+                self.tr("Ready to download %1 model files.").replace(
+                    "%1", self._model_name
+                )
+            )
 
     def _directory_error(self, directory: Path) -> str | None:
         existing = directory
