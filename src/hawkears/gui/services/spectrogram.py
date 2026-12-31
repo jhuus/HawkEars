@@ -211,6 +211,12 @@ class ReviewSpectrogramGenerator:
     def _audio_processor(self) -> Audio:
         if self._audio is None:
             cfg = deepcopy(get_config())
+            # Keep the 2.3 display scale. The model's 60 dB conversion clips
+            # quiet calls before the review palette can show them.
+            cfg.audio.convert_to_db = False
+            cfg.audio.decibels = True
+            cfg.audio.top_db = 80
+            cfg.audio.db_power = 1.0
             cfg.audio.min_freq = 0
             self._min_frequency = int(cfg.audio.min_freq)
             self._max_frequency = int(cfg.audio.max_freq)

@@ -45,18 +45,25 @@ def test_playback_filters_attenuate_frequencies_outside_cutoffs():
     assert np.isfinite(nyquist_filtered).all()
 
 
-def test_review_spectrogram_preserves_yaml_db_conversion(monkeypatch):
+def test_review_spectrogram_uses_display_scale_without_changing_inference(monkeypatch):
     cfg = SimpleNamespace(
         audio=SimpleNamespace(
-            decibels=False, convert_to_db=True, min_freq=200, max_freq=13_000
+            decibels=False,
+            convert_to_db=True,
+            top_db=60,
+            db_power=1.0,
+            min_freq=200,
+            max_freq=13_000,
         )
     )
     calls = {}
 
     class FakeAudio:
         def __init__(self, *, cfg):
-            calls["configured_decibels"] = cfg.audio.decibels
-            assert cfg.audio.convert_to_db is True
+            assert cfg.audio.decibels is True
+            assert cfg.audio.convert_to_db is False
+            assert cfg.audio.top_db == 80
+            assert cfg.audio.db_power == 1.0
             calls["configured_min_frequency"] = cfg.audio.min_freq
 
         def load(self, path):
@@ -78,7 +85,6 @@ def test_review_spectrogram_preserves_yaml_db_conversion(monkeypatch):
 
     result = spectrogram.generate_review_spectrogram(Path("marsh.wav"), 20.0, 23.0)
 
-    assert calls["configured_decibels"] is False
     assert calls["configured_min_frequency"] == 0
     assert "decibels" not in calls
     assert calls["skip_cache"] is True
@@ -91,6 +97,8 @@ def test_review_spectrogram_preserves_yaml_db_conversion(monkeypatch):
     assert result.max_frequency == 13_000
     assert cfg.audio.convert_to_db is True
     assert cfg.audio.decibels is False
+    assert cfg.audio.top_db == 60
+    assert cfg.audio.min_freq == 200
 
 
 def test_review_spectrogram_reuses_only_the_current_recording(monkeypatch):
