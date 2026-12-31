@@ -17,7 +17,8 @@ import numpy as np
 from hawkears.core.model_modes import parse_model_mode
 
 CACHE_DIRECTORY = "HawkEars-cache"
-FORMAT_VERSION = 1
+# Older external-only entries estimated audio_seconds from rounded frame counts.
+FORMAT_VERSION = 2
 CACHE_SCORE_DTYPE = np.dtype(np.float16)
 
 

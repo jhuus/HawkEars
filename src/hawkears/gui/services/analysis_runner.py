@@ -301,7 +301,10 @@ class AnalysisRunner(QObject):
         for detection in result.detections:
             detected_species = self._species_by_label[detection.species]
             start_ms = round(detection.start_time * 1000)
-            end_ms = max(start_ms + 1, round(detection.end_time * 1000))
+            # Never round a partial final millisecond past the decoded audio.
+            end_ms = int(detection.end_time * 1000 + 1e-9)
+            if end_ms <= start_ms:
+                continue
             rows.append((detected_species.id, start_ms, end_ms, detection.score))
         with self._checkpoint_lock:
             self._database.detections.replace_inferred_for_item(

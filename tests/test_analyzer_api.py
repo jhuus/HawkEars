@@ -257,7 +257,7 @@ def test_audacity_output_reads_min_score_once(tmp_path: Path):
             SimpleNamespace(start_time=3.0, end_time=6.0, score=0.8),
         ]
     }
-    predictor = SimpleNamespace(get_frame_labels=lambda frame_map: labels)
+    predictor = SimpleNamespace(get_frame_labels=lambda frame_map, **kwargs: labels)
     output_path = tmp_path / "labels.txt"
 
     analyzer._save_audacity_labels(predictor, None, str(output_path))

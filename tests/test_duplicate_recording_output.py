@@ -41,14 +41,14 @@ def test_duplicate_recordings_keep_distinct_output(
         def get_overlapping_scores(self, path, starts):
             return np.array([[scores[path]]])
 
-        def get_frame_labels(self, frames):
+        def get_frame_labels(self, frames, *, recording_duration):
             return {
                 "MAWR": [
                     SimpleNamespace(start_time=0.0, end_time=3.0, score=frames[0, 0])
                 ]
             }
 
-        def get_dataframe(self, _, frames, __, name):
+        def get_dataframe(self, _, frames, __, name, *, recording_duration):
             return pd.DataFrame(
                 [
                     {

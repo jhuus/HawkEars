@@ -54,7 +54,11 @@ def write_raven_selection_table(
                 "View": "Spectrogram 1",
                 "Channel": 1,
                 "Begin Time (s)": row.start_time,
-                "End Time (s)": row.end_time,
+                "End Time (s)": (
+                    f"{row.end_time:.4f}"
+                    if round(row.end_time, 4) == row.end_time
+                    else str(row.end_time)
+                ),
                 "Common Name": common_name,
                 "Scientific Name": scientific_name or "",
                 "Species Code": species_code or "",

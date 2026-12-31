@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from britekit.core.exceptions import InferenceError
 
 from hawkears.core.analysis_result import (
@@ -14,7 +16,10 @@ from hawkears.gui.services import analysis_runner
 from hawkears.gui.services.analysis_runner import AnalysisRunner
 
 
-def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize(("end", "end_ms"), [(5.0, 5000), (4.9619, 4961)])
+def test_analysis_runner_persists_direct_results(
+    tmp_path: Path, monkeypatch, end, end_ms
+):
     project_path = tmp_path / "survey.hawkears"
     database = ProjectDatabase.create(project_path, "Survey")
     species = database.species.add(
@@ -42,7 +47,7 @@ def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
         kwargs["recording_callback"](
             AnalysisRecordingResult(
                 recording,
-                (InferenceDetection(recording, "Marsh Wren", 2.0, 5.0, 0.87),),
+                (InferenceDetection(recording, "Marsh Wren", 2.0, end, 0.87),),
             )
         )
         callback = kwargs["progress_callback"]
@@ -103,7 +108,7 @@ def test_analysis_runner_persists_direct_results(tmp_path: Path, monkeypatch):
             """).fetchone()
     finally:
         connection.close()
-    assert tuple(detection) == (0.87, 2_000, 5_000)
+    assert tuple(detection) == (0.87, 2_000, end_ms)
     assert tuple(item_location) == ("2026-05-18", 45.1, -75.2)
 
 

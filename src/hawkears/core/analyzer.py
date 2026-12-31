@@ -519,6 +519,7 @@ class Analyzer:
                     data.coverage,
                 )
                 audio_seconds = data.audio_seconds
+                recording_duration = start_seconds + audio_seconds
             else:
                 if not initialized:
                     initialize_predictors()
@@ -545,6 +546,7 @@ class Analyzer:
                         if progress is not None:
                             progress.advance(task_id, file_sizes.get(recording_path, 0))
                         continue
+                recording_duration = None
                 if predictor is None:
                     frame_map = None
                 elif (
@@ -600,6 +602,11 @@ class Analyzer:
                                 recording_duration_sec=duration,
                                 **decode_options,
                             )
+                            if (
+                                predictor is None
+                                and "decoded_audio" not in decode_options
+                            ):
+                                recording_duration = result.duration_seconds
                             maps.append(
                                 (
                                     scale_scores(
@@ -655,14 +662,22 @@ class Analyzer:
                     self._recording_finished(recording_path, progress_callback)
                     continue
 
-                # Count each input once, before low-band processing resamples it.
-                # Standalone external backends expose a recording-relative frame grid.
-                duration_sec = (
-                    predictor.audio.seconds()
-                    if predictor is not None
-                    else len(frame_map) / self.cfg.train.sed_fps
-                )
-                audio_seconds = max(0.0, duration_sec - start_seconds)
+                # Frame rows use a rounded grid. Retain the decoded boundary
+                # before heuristics resample the signal or a cache hit skips I/O.
+                if "decoded_audio" in decode_options:
+                    recording_duration = (
+                        decode_options["decoded_audio"][0].shape[-1]
+                        / decode_options["decoded_audio"][1]
+                    )
+                elif predictor is not None:
+                    recording_duration = getattr(
+                        predictor.audio, "source_duration", None
+                    )
+                    if recording_duration is None:
+                        recording_duration = predictor.audio.seconds()
+                if recording_duration is None:
+                    raise InferenceError("Missing decoded recording duration.")
+                audio_seconds = max(0.0, recording_duration - start_seconds)
 
                 if (
                     not external
@@ -767,7 +782,13 @@ class Analyzer:
             if self.do_audacity:
                 file_path = str(Path(output_path) / f"{recording_stem}_scores.txt")
                 Path(file_path).parent.mkdir(parents=True, exist_ok=True)
-                self._save_audacity_labels(labeler, frame_map, file_path, offset=offset)
+                self._save_audacity_labels(
+                    labeler,
+                    frame_map,
+                    file_path,
+                    offset=offset,
+                    recording_duration=recording_duration,
+                )
 
                 if rarities_frame_map is not None:
                     rarities_dir = str(Path(output_path) / "rarities")
@@ -776,7 +797,12 @@ class Analyzer:
                     file_path = str(Path(rarities_dir) / f"{recording_stem}_scores.txt")
                     Path(file_path).parent.mkdir(parents=True, exist_ok=True)
                     self._save_audacity_labels(
-                        labeler, rarities_frame_map, file_path, False, offset=offset
+                        labeler,
+                        rarities_frame_map,
+                        file_path,
+                        False,
+                        offset=offset,
+                        recording_duration=recording_duration,
                     )
 
             dataframe = None
@@ -786,7 +812,13 @@ class Analyzer:
                 or self.return_results
                 or self.recording_callback is not None
             ):
-                dataframe = labeler.get_dataframe(None, frame_map, None, recording_stem)
+                dataframe = labeler.get_dataframe(
+                    None,
+                    frame_map,
+                    None,
+                    recording_stem,
+                    recording_duration=recording_duration,
+                )
                 dataframe = self._filter_output_dataframe(dataframe, offset)
                 dataframe = self._split_long_dataframe_labels(dataframe)
                 dataframe = self._filter_short_dataframe_labels(dataframe)
@@ -802,7 +834,11 @@ class Analyzer:
             if self.do_csv:
                 rarities_df = (
                     labeler.get_dataframe(
-                        None, rarities_frame_map, None, recording_stem
+                        None,
+                        rarities_frame_map,
+                        None,
+                        recording_stem,
+                        recording_duration=recording_duration,
                     )
                     if rarities_frame_map is not None
                     else None
@@ -1008,13 +1044,18 @@ class Analyzer:
         write_empty_file: bool = True,
         *,
         offset: float = 0.0,
+        recording_duration: float | None = None,
     ) -> None:
         """
         Convert frame-level scores to Audacity labels and write to file_path.
         Skips writing if write_empty_file is False and there are no detections.
         """
         try:
-            labels = self._split_long_labels(predictor.get_frame_labels(frame_map))
+            labels = self._split_long_labels(
+                predictor.get_frame_labels(
+                    frame_map, recording_duration=recording_duration
+                )
+            )
             labels = self._filter_short_labels(labels)
             keep_all_scores = self.cfg.infer.min_score > 0
             labels = {
@@ -1040,7 +1081,11 @@ class Analyzer:
             with open(file_path, "w") as out_file:
                 for name in sorted(labels):
                     for label in labels[name]:
-                        text = f"{label.start_time + offset:.2f}\t{label.end_time + offset:.2f}\t{name};{label.score:.3f}\n"
+                        end_time = label.end_time + offset
+                        end = f"{end_time:.2f}"
+                        if float(end) != end_time:
+                            end = str(end_time)
+                        text = f"{label.start_time + offset:.2f}\t{end}\t{name};{label.score:.3f}\n"
                         out_file.write(text)
         except (IOError, OSError) as e:
             raise Exception(f"Failed to write Audacity labels to {file_path}: {str(e)}")
@@ -1462,7 +1507,10 @@ class Analyzer:
             )
             df = df.sort(["recording", "name", "start_time"])
             file_path = os.path.join(output_path, "scores.csv")
-            df.write_csv(file_path, float_precision=3)
+            # Keep the decoded end time even when it lies between milliseconds.
+            df.with_columns(pl.col("end_time").cast(pl.String)).write_csv(
+                file_path, float_precision=3
+            )
 
         if len(self.rarities_dataframes) > 0:
             file_path = os.path.join(output_path, "rarities.csv")
@@ -1470,7 +1518,8 @@ class Analyzer:
                 [pl.from_pandas(d) for d in self.rarities_dataframes],
                 how="vertical_relaxed",
             )
-            df.sort(["recording", "name", "start_time"]).write_csv(
+            df = df.sort(["recording", "name", "start_time"])
+            df.with_columns(pl.col("end_time").cast(pl.String)).write_csv(
                 file_path, float_precision=3
             )
 

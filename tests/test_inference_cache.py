@@ -1,3 +1,4 @@
+import csv
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ def recordings(tmp_path, monkeypatch):
     monkeypatch.setattr(class_manager, "checkpoint_class_rows", lambda cfg: rows)
     monkeypatch.setattr(analyzer.util, "get_device", lambda: "cpu")
     events = []
+    duration = 1.0
 
     class Predictor(ScoreLabeler):
         def __init__(self, directory, cfg, *, audio_overrides, alternate_channel_model):
@@ -37,7 +39,7 @@ def recordings(tmp_path, monkeypatch):
             super().__init__(cfg, *map(list, zip(*rows)))
             events.append("load")
             self.audio = SimpleNamespace(
-                seconds=lambda: 1.0, set_config=lambda *a, **kw: None
+                seconds=lambda: duration, set_config=lambda *a, **kw: None
             )
 
         def get_overlapping_scores(self, path, starts, *, return_coverage=False):
@@ -54,6 +56,7 @@ def recordings(tmp_path, monkeypatch):
         *,
         include=None,
         threshold=0.5,
+        recording_duration=1.0,
         segment_len=None,
         threads=1,
         cache=True,
@@ -64,6 +67,8 @@ def recordings(tmp_path, monkeypatch):
         songs_only=False,
         rtypes=None,
     ):
+        nonlocal duration
+        duration = recording_duration
         cfg = HawkEarsBaseConfig()
         cfg.misc.ckpt_folder = str(tmp_path)
         cfg.hawkears.exclude_list = None
@@ -394,3 +399,27 @@ def test_window_calibration_reuses_frames_and_preserves_variable_labels(recordin
     assert all(0.73 < d.score < 0.75 for d in fresh.detections)
     _, again = run(threshold=0.8)
     assert_cached_result(again, variable)
+
+
+@pytest.mark.parametrize("length", [None, 0.6, 3.0])
+def test_labels_end_at_decoded_duration_on_cache_hit_and_miss(recordings, length):
+    root, _, run = recordings
+    for hit in (False, True):
+        worker, result = run(
+            recording_duration=0.96198,
+            segment_len=length,
+            rtypes=["audacity", "csv", "raven"],
+        )
+        assert worker.cache_hits == (2 if hit else 0)
+        assert result.detections
+        assert all(0 <= d.start_time < d.end_time <= 0.96198 for d in result.detections)
+        assert max(d.end_time for d in result.detections) == pytest.approx(0.96198)
+        lines = (root.parent / "a_scores.txt").read_text().splitlines()
+        assert lines and all(float(line.split()[1]) <= 0.96198 for line in lines)
+        for name, delimiter, column in [
+            ("scores.csv", ",", "end_time"),
+            ("a.HawkEars.selection.table.txt", "\t", "End Time (s)"),
+        ]:
+            with (root.parent / name).open(encoding="utf8") as source:
+                rows = list(csv.DictReader(source, delimiter=delimiter))
+            assert rows and max(float(row[column]) for row in rows) <= 0.96198
