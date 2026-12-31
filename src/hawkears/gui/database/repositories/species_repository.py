@@ -87,41 +87,46 @@ class SpeciesRepository:
     def ensure_catalog_species(self, definition: SpeciesDefinition) -> Species:
         """Upsert one supported class without changing project target species."""
         with transaction(self.database_path) as connection:
-            _check_catalog(connection, [definition])
-            connection.execute(
-                """
-                INSERT INTO species(
-                    canonical_key, class_name, common_name, scientific_name,
-                    species_code, ebird_code, model_class_index, source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(canonical_key) DO UPDATE SET
-                    class_name = excluded.class_name,
-                    common_name = excluded.common_name,
-                    scientific_name = excluded.scientific_name,
-                    species_code = excluded.species_code,
-                    ebird_code = excluded.ebird_code,
-                    model_class_index = excluded.model_class_index,
-                    source = excluded.source
-                """,
-                (
-                    definition.canonical_key,
-                    definition.class_name,
-                    definition.common_name,
-                    definition.scientific_name,
-                    definition.species_code,
-                    definition.ebird_code,
-                    definition.model_class_index,
-                    definition.source.value,
-                ),
-            )
-            row = connection.execute(
-                "SELECT id FROM species WHERE canonical_key = ?",
-                (definition.canonical_key,),
-            ).fetchone()
-            if row is None:
-                raise RuntimeError("Could not read the saved species.")
-            species_id = row["id"]
-        return self.get(species_id)
+            return self.ensure_catalog_species_in(connection, definition)
+
+    @staticmethod
+    def ensure_catalog_species_in(
+        connection: sqlite3.Connection, definition: SpeciesDefinition
+    ) -> Species:
+        _check_catalog(connection, [definition])
+        connection.execute(
+            """
+            INSERT INTO species(
+                canonical_key, class_name, common_name, scientific_name,
+                species_code, ebird_code, model_class_index, source
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(canonical_key) DO UPDATE SET
+                class_name = excluded.class_name,
+                common_name = excluded.common_name,
+                scientific_name = excluded.scientific_name,
+                species_code = excluded.species_code,
+                ebird_code = excluded.ebird_code,
+                model_class_index = excluded.model_class_index,
+                source = excluded.source
+            """,
+            (
+                definition.canonical_key,
+                definition.class_name,
+                definition.common_name,
+                definition.scientific_name,
+                definition.species_code,
+                definition.ebird_code,
+                definition.model_class_index,
+                definition.source.value,
+            ),
+        )
+        row = connection.execute(
+            "SELECT * FROM species WHERE canonical_key = ?",
+            (definition.canonical_key,),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Could not read the saved species.")
+        return _species_from_row(row)
 
     def list(self) -> list[Species]:
         connection = connect(self.database_path, readonly=True)

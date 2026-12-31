@@ -7,6 +7,7 @@ from math import ceil
 from pathlib import Path
 import random
 import re
+import sqlite3
 from typing import Any, Literal, Optional
 
 from hawkears.gui.database.connection import connect, transaction
@@ -1150,108 +1151,111 @@ class ReviewQueueRepository:
     def recalculate(self, queue_id: int) -> None:
         """Rebuild reversible reviewed, pending, and auto-skipped item state."""
         with transaction(self.database_path) as connection:
-            queue = connection.execute(
+            self._recalculate(connection, queue_id)
+
+    @staticmethod
+    def _recalculate(connection: sqlite3.Connection, queue_id: int) -> None:
+        queue = connection.execute(
+            """
+            SELECT confirmation_scope, confirmation_enabled
+            FROM review_queue WHERE id = ?
+            """,
+            (queue_id,),
+        ).fetchone()
+        if queue is None:
+            raise LookupError(f"Review queue {queue_id} does not exist.")
+        connection.execute(
+            """
+            UPDATE review_queue_item
+            SET state = CASE WHEN EXISTS (
+                    SELECT 1 FROM review
+                    WHERE review.detection_id =
+                          review_queue_item.detection_id
+                ) THEN 'reviewed' ELSE 'pending' END,
+                skipped_by_detection_id = NULL
+            WHERE review_queue_id = ?
+            """,
+            (queue_id,),
+        )
+        if (
+            queue["confirmation_scope"] == "none"
+            or not queue["confirmation_enabled"]
+        ):
+            return
+        confirmations = list(
+            connection.execute(
                 """
-                SELECT confirmation_scope, confirmation_enabled
-                FROM review_queue WHERE id = ?
+                SELECT item.confirmation_key,
+                       min(item.position) AS confirmation_position,
+                       (
+                           SELECT candidate.detection_id
+                           FROM review_queue_item AS candidate
+                           JOIN review AS candidate_review
+                             ON candidate_review.detection_id =
+                                candidate.detection_id
+                           JOIN detection AS candidate_detection
+                             ON candidate_detection.id =
+                                candidate.detection_id
+                           JOIN detection_revision AS candidate_current
+                             ON candidate_current.id =
+                                candidate_detection.current_revision_id
+                           WHERE candidate.review_queue_id = item.review_queue_id
+                             AND candidate.confirmation_key =
+                                 item.confirmation_key
+                             AND candidate_review.verdict = 'correct'
+                             AND candidate_current.species_id =
+                                 queue.species_id
+                           ORDER BY candidate.position
+                           LIMIT 1
+                       ) AS confirming_detection_id
+                FROM review_queue_item AS item
+                JOIN review ON review.detection_id = item.detection_id
+                JOIN detection ON detection.id = item.detection_id
+                JOIN detection_revision AS current
+                  ON current.id = detection.current_revision_id
+                JOIN review_queue AS queue
+                  ON queue.id = item.review_queue_id
+                WHERE item.review_queue_id = ?
+                  AND item.confirmation_key IS NOT NULL
+                  AND review.verdict = 'correct'
+                  AND current.species_id = queue.species_id
+                GROUP BY item.confirmation_key
                 """,
                 (queue_id,),
-            ).fetchone()
-            if queue is None:
-                raise LookupError(f"Review queue {queue_id} does not exist.")
+            )
+        )
+        for confirmation in confirmations:
             connection.execute(
                 """
                 UPDATE review_queue_item
-                SET state = CASE WHEN EXISTS (
-                        SELECT 1 FROM review
-                        WHERE review.detection_id =
-                              review_queue_item.detection_id
-                    ) THEN 'reviewed' ELSE 'pending' END,
-                    skipped_by_detection_id = NULL
+                SET state = 'skipped', skipped_by_detection_id = ?
                 WHERE review_queue_id = ?
+                  AND confirmation_key = ?
+                  AND state = 'pending'
                 """,
-                (queue_id,),
+                (
+                    confirmation["confirming_detection_id"],
+                    queue_id,
+                    confirmation["confirmation_key"],
+                ),
             )
-            if (
-                queue["confirmation_scope"] == "none"
-                or not queue["confirmation_enabled"]
-            ):
-                return
-            confirmations = list(
-                connection.execute(
-                    """
-                    SELECT item.confirmation_key,
-                           min(item.position) AS confirmation_position,
-                           (
-                               SELECT candidate.detection_id
-                               FROM review_queue_item AS candidate
-                               JOIN review AS candidate_review
-                                 ON candidate_review.detection_id =
-                                    candidate.detection_id
-                               JOIN detection AS candidate_detection
-                                 ON candidate_detection.id =
-                                    candidate.detection_id
-                               JOIN detection_revision AS candidate_current
-                                 ON candidate_current.id =
-                                    candidate_detection.current_revision_id
-                               WHERE candidate.review_queue_id = item.review_queue_id
-                                 AND candidate.confirmation_key =
-                                     item.confirmation_key
-                                 AND candidate_review.verdict = 'correct'
-                                 AND candidate_current.species_id =
-                                     queue.species_id
-                               ORDER BY candidate.position
-                               LIMIT 1
-                           ) AS confirming_detection_id
-                    FROM review_queue_item AS item
-                    JOIN review ON review.detection_id = item.detection_id
-                    JOIN detection ON detection.id = item.detection_id
-                    JOIN detection_revision AS current
-                      ON current.id = detection.current_revision_id
-                    JOIN review_queue AS queue
-                      ON queue.id = item.review_queue_id
-                    WHERE item.review_queue_id = ?
-                      AND item.confirmation_key IS NOT NULL
-                      AND review.verdict = 'correct'
-                      AND current.species_id = queue.species_id
-                    GROUP BY item.confirmation_key
-                    """,
-                    (queue_id,),
-                )
-            )
-            for confirmation in confirmations:
-                connection.execute(
-                    """
-                    UPDATE review_queue_item
-                    SET state = 'skipped', skipped_by_detection_id = ?
-                    WHERE review_queue_id = ?
-                      AND confirmation_key = ?
-                      AND state = 'pending'
-                    """,
-                    (
-                        confirmation["confirming_detection_id"],
-                        queue_id,
-                        confirmation["confirmation_key"],
-                    ),
-                )
 
     def recalculate_for_detection(self, detection_id: int) -> None:
-        connection = connect(self.database_path, readonly=True)
-        try:
-            queue_ids = [
-                row["review_queue_id"]
-                for row in connection.execute(
-                    """
-                    SELECT review_queue_id FROM review_queue_item
-                    WHERE detection_id = ?
-                    """,
-                    (detection_id,),
-                )
-            ]
-        finally:
-            connection.close()
-        for queue_id in queue_ids:
-            self.recalculate(queue_id)
+        with transaction(self.database_path) as connection:
+            self.recalculate_for_detection_in(connection, detection_id)
+
+    def recalculate_for_detection_in(
+        self, connection: sqlite3.Connection, detection_id: int
+    ) -> None:
+        queues = connection.execute(
+            """
+            SELECT review_queue_id FROM review_queue_item
+            WHERE detection_id = ? ORDER BY review_queue_id
+            """,
+            (detection_id,),
+        ).fetchall()
+        for queue in queues:
+            self._recalculate(connection, queue["review_queue_id"])
 
     def set_confirmation_enabled(self, queue_id: int, enabled: bool) -> None:
         """Enable or disable automatic confirmation without changing membership."""

@@ -96,6 +96,7 @@ from hawkears.gui.ui.setup_dialog import SetupDialog
 from hawkears.gui.services.project_copy import legacy_projects, target_exists
 from hawkears.gui.ui.project_copy_dialog import ProjectCopyDialog
 from hawkears.gui.database import InvalidProjectError, MigrationError, ProjectDatabase
+from hawkears.gui.database.errors import OriginalSpeciesError
 from hawkears.gui.database.records import (
     AnalysisRunSummary,
     DetectionResult,
@@ -6080,13 +6081,11 @@ class MainWindow(QMainWindow):
                 ),
             )
             return
-        detection = self._database.detections.get(detection_id)
-        original_species = self._database.species.get(detection.original.species_id)
-        if (
-            verdict is ReviewVerdict.INCORRECT
-            and definition is not None
-            and definition.canonical_key == original_species.canonical_key
-        ):
+        try:
+            self._database.save_review(
+                detection_id, verdict, correction=definition, notes=notes
+            )
+        except OriginalSpeciesError:
             QMessageBox.warning(
                 self,
                 self.tr("Select a different species"),
@@ -6096,25 +6095,6 @@ class MainWindow(QMainWindow):
                 ),
             )
             return
-        try:
-            target_species_id = original_species.id
-            revision_notes = (
-                "Species restored to original identification during review."
-            )
-            if definition is not None:
-                corrected_species = self._database.species.ensure_catalog_species(
-                    definition
-                )
-                target_species_id = corrected_species.id
-                revision_notes = "Species corrected during review."
-            if detection.current.species_id != target_species_id:
-                self._database.detections.revise(
-                    detection_id,
-                    species_id=target_species_id,
-                    notes=revision_notes,
-                )
-            self._database.detections.set_review(detection_id, verdict, notes=notes)
-            self._database.review_queues.recalculate_for_detection(detection_id)
         except (LookupError, ValueError, sqlite3.DatabaseError) as error:
             QMessageBox.critical(self, self.tr("Could not save review"), str(error))
             return

@@ -11,3 +11,7 @@ class InvalidProjectError(DatabaseError):
 
 class MigrationError(DatabaseError):
     """Raised when a project schema cannot be migrated."""
+
+
+class OriginalSpeciesError(ValueError):
+    """An incorrect verdict cannot reassign the original species."""

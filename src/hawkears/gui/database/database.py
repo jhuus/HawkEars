@@ -4,8 +4,12 @@ import json
 from pathlib import Path
 
 from hawkears.gui.database.connection import transaction
-from hawkears.gui.database.errors import InvalidProjectError
-from hawkears.gui.database.records import validate_scope
+from hawkears.gui.database.errors import InvalidProjectError, OriginalSpeciesError
+from hawkears.gui.database.records import (
+    ReviewVerdict,
+    SpeciesDefinition,
+    validate_scope,
+)
 from hawkears.gui.database.repositories import (
     AnalysisRepository,
     DetectionRepository,
@@ -30,6 +34,35 @@ class ProjectDatabase:
         self.analysis = AnalysisRepository(self.path)
         self.imports = ImportRepository(self.path)
         self.detections = DetectionRepository(self.path)
+
+    def save_review(
+        self,
+        detection_id: int,
+        verdict: ReviewVerdict,
+        *,
+        correction: SpeciesDefinition | None,
+        notes: str,
+    ) -> None:
+        """Commit the species, revision, verdict and all queue states together."""
+        with transaction(self.path) as connection:
+            detection = self.detections.get_in(connection, detection_id)
+            target_id = detection.original.species_id
+            revision_notes = (
+                "Species restored to original identification during review."
+            )
+            if verdict is ReviewVerdict.INCORRECT and correction is not None:
+                target_id = self.species.ensure_catalog_species_in(
+                    connection, correction
+                ).id
+                if target_id == detection.original.species_id:
+                    raise OriginalSpeciesError
+                revision_notes = "Species corrected during review."
+            if detection.current.species_id != target_id:
+                self.detections.revise_in(
+                    connection, detection_id, species_id=target_id, notes=revision_notes
+                )
+            self.detections.set_review_in(connection, detection_id, verdict, notes=notes)
+            self.review_queues.recalculate_for_detection_in(connection, detection_id)
 
     @classmethod
     def create(

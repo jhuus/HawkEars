@@ -444,102 +444,129 @@ class DetectionRepository:
         Omit it to preserve the current bounds.
         """
         with transaction(self.database_path) as connection:
-            detection_row = connection.execute(
-                "SELECT * FROM detection WHERE id = ?", (detection_id,)
-            ).fetchone()
-            if detection_row is None:
-                raise LookupError(f"Detection {detection_id} does not exist.")
-            current_row = connection.execute(
-                "SELECT * FROM detection_revision WHERE id = ?",
-                (detection_row["current_revision_id"],),
-            ).fetchone()
-            if current_row is None:
-                raise RuntimeError("Detection has no current revision.")
-
-            next_species = (
-                species_id if species_id is not None else current_row["species_id"]
-            )
-            next_start = start_ms if start_ms is not None else current_row["start_ms"]
-            next_end = end_ms if end_ms is not None else current_row["end_ms"]
-            if frequency_bounds is _UNCHANGED:
-                low_frequency_hz = current_row["low_frequency_hz"]
-                high_frequency_hz = current_row["high_frequency_hz"]
-            else:
-                low_frequency_hz, high_frequency_hz = self._frequency_values(
-                    frequency_bounds  # type: ignore[arg-type]
-                )
-
-            self._validate_bounds(
+            self.revise_in(
                 connection,
-                detection_row["recording_id"],
+                detection_id,
+                species_id=species_id,
+                start_ms=start_ms,
+                end_ms=end_ms,
+                frequency_bounds=frequency_bounds,
+                notes=notes,
+                created_by=created_by,
+            )
+        return self.get(detection_id)
+
+    def revise_in(
+        self,
+        connection: sqlite3.Connection,
+        detection_id: int,
+        *,
+        species_id: Optional[int] = None,
+        start_ms: Optional[int] = None,
+        end_ms: Optional[int] = None,
+        frequency_bounds: object = _UNCHANGED,
+        notes: str = "",
+        created_by: Optional[str] = None,
+    ) -> None:
+        detection_row = connection.execute(
+            "SELECT * FROM detection WHERE id = ?", (detection_id,)
+        ).fetchone()
+        if detection_row is None:
+            raise LookupError(f"Detection {detection_id} does not exist.")
+        current_row = connection.execute(
+            "SELECT * FROM detection_revision WHERE id = ?",
+            (detection_row["current_revision_id"],),
+        ).fetchone()
+        if current_row is None:
+            raise RuntimeError("Detection has no current revision.")
+
+        next_species = (
+            species_id if species_id is not None else current_row["species_id"]
+        )
+        next_start = start_ms if start_ms is not None else current_row["start_ms"]
+        next_end = end_ms if end_ms is not None else current_row["end_ms"]
+        if frequency_bounds is _UNCHANGED:
+            low_frequency_hz = current_row["low_frequency_hz"]
+            high_frequency_hz = current_row["high_frequency_hz"]
+        else:
+            low_frequency_hz, high_frequency_hz = self._frequency_values(
+                frequency_bounds  # type: ignore[arg-type]
+            )
+
+        self._validate_bounds(
+            connection,
+            detection_row["recording_id"],
+            next_start,
+            next_end,
+            low_frequency_hz,
+            high_frequency_hz,
+        )
+        revision_number = current_row["revision_number"] + 1
+        cursor = connection.execute(
+            """
+            INSERT INTO detection_revision(
+                detection_id, revision_number, species_id, start_ms, end_ms,
+                low_frequency_hz, high_frequency_hz, change_notes, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                detection_id,
+                revision_number,
+                next_species,
                 next_start,
                 next_end,
                 low_frequency_hz,
                 high_frequency_hz,
-            )
-            revision_number = current_row["revision_number"] + 1
-            cursor = connection.execute(
-                """
-                INSERT INTO detection_revision(
-                    detection_id, revision_number, species_id, start_ms, end_ms,
-                    low_frequency_hz, high_frequency_hz, change_notes, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    detection_id,
-                    revision_number,
-                    next_species,
-                    next_start,
-                    next_end,
-                    low_frequency_hz,
-                    high_frequency_hz,
-                    notes,
-                    created_by,
-                ),
-            )
-            if cursor.lastrowid is None:
-                raise RuntimeError("SQLite did not return the new revision ID.")
-            connection.execute(
-                "UPDATE detection SET current_revision_id = ? WHERE id = ?",
-                (cursor.lastrowid, detection_id),
-            )
-        return self.get(detection_id)
+                notes,
+                created_by,
+            ),
+        )
+        if cursor.lastrowid is None:
+            raise RuntimeError("SQLite did not return the new revision ID.")
+        connection.execute(
+            "UPDATE detection SET current_revision_id = ? WHERE id = ?",
+            (cursor.lastrowid, detection_id),
+        )
 
     def get(self, detection_id: int) -> Detection:
         connection = connect(self.database_path, readonly=True)
         try:
-            row = connection.execute(
-                "SELECT * FROM detection WHERE id = ?", (detection_id,)
-            ).fetchone()
-            if row is None:
-                raise LookupError(f"Detection {detection_id} does not exist.")
-            original_row = connection.execute(
-                """
-                SELECT * FROM detection_revision
-                WHERE detection_id = ? AND revision_number = 1
-                """,
-                (detection_id,),
-            ).fetchone()
-            current_row = connection.execute(
-                "SELECT * FROM detection_revision WHERE id = ?",
-                (row["current_revision_id"],),
-            ).fetchone()
-            if original_row is None or current_row is None:
-                raise RuntimeError("Detection revision history is incomplete.")
-            return Detection(
-                id=row["id"],
-                recording_id=row["recording_id"],
-                analysis_item_id=row["analysis_item_id"],
-                import_batch_id=row["import_batch_id"],
-                source=DetectionSource(row["source"]),
-                score=row["score"],
-                created_by=row["created_by"],
-                created_at=row["created_at"],
-                original=_revision_from_row(original_row),
-                current=_revision_from_row(current_row),
-            )
+            return self.get_in(connection, detection_id)
         finally:
             connection.close()
+
+    @staticmethod
+    def get_in(connection: sqlite3.Connection, detection_id: int) -> Detection:
+        row = connection.execute(
+            "SELECT * FROM detection WHERE id = ?", (detection_id,)
+        ).fetchone()
+        if row is None:
+            raise LookupError(f"Detection {detection_id} does not exist.")
+        original_row = connection.execute(
+            """
+            SELECT * FROM detection_revision
+            WHERE detection_id = ? AND revision_number = 1
+            """,
+            (detection_id,),
+        ).fetchone()
+        current_row = connection.execute(
+            "SELECT * FROM detection_revision WHERE id = ?",
+            (row["current_revision_id"],),
+        ).fetchone()
+        if original_row is None or current_row is None:
+            raise RuntimeError("Detection revision history is incomplete.")
+        return Detection(
+            id=row["id"],
+            recording_id=row["recording_id"],
+            analysis_item_id=row["analysis_item_id"],
+            import_batch_id=row["import_batch_id"],
+            source=DetectionSource(row["source"]),
+            score=row["score"],
+            created_by=row["created_by"],
+            created_at=row["created_at"],
+            original=_revision_from_row(original_row),
+            current=_revision_from_row(current_row),
+        )
 
     def get_result(self, detection_id: int) -> DetectionResult:
         """Return one denormalized detection for browsing and review."""
@@ -1416,18 +1443,31 @@ class DetectionRepository:
         reviewer: Optional[str] = None,
     ) -> None:
         with transaction(self.database_path) as connection:
-            connection.execute(
-                """
-                INSERT INTO review(detection_id, verdict, notes, reviewer)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(detection_id) DO UPDATE SET
-                    verdict = excluded.verdict,
-                    notes = excluded.notes,
-                    reviewer = excluded.reviewer,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                """,
-                (detection_id, verdict.value, notes, reviewer),
+            self.set_review_in(
+                connection, detection_id, verdict, notes=notes, reviewer=reviewer
             )
+
+    @staticmethod
+    def set_review_in(
+        connection: sqlite3.Connection,
+        detection_id: int,
+        verdict: ReviewVerdict,
+        *,
+        notes: str = "",
+        reviewer: Optional[str] = None,
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO review(detection_id, verdict, notes, reviewer)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(detection_id) DO UPDATE SET
+                verdict = excluded.verdict,
+                notes = excluded.notes,
+                reviewer = excluded.reviewer,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            """,
+            (detection_id, verdict.value, notes, reviewer),
+        )
 
     def clear_review(self, detection_id: int) -> None:
         with transaction(self.database_path) as connection:
