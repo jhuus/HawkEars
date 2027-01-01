@@ -25,6 +25,7 @@ from hawkears.gui.database.result_queries import (
     RESULT_SELECT,
     result_from_row,
 )
+from hawkears.gui.recording_time import report_detection_timestamp
 
 _UNCHANGED = object()
 
@@ -773,7 +774,7 @@ class DetectionRepository:
                        current_birdnet_id AS birdnet_id, date, location,
                        count(*) AS detections, sum(duration_ms) / 1000.0 AS seconds
                 FROM reviewed WHERE accepted = 1
-                GROUP BY recording, current_species_id, date, location
+                GROUP BY recording_id, current_species_id, date, location
                 ORDER BY recording COLLATE NOCASE, current_species COLLATE NOCASE
                 """,
             ),
@@ -861,7 +862,9 @@ class DetectionRepository:
                     SELECT reviewed.*,
                            row_number() OVER (
                                PARTITION BY current_species_id, date
-                               ORDER BY recorded_at, recording COLLATE NOCASE, start_ms
+                               ORDER BY CASE WHEN length(detected_at) > 10 THEN 0 ELSE 1 END,
+                                        julianday(detected_at), start_ms,
+                                        recording COLLATE NOCASE, id
                            ) AS position
                     FROM reviewed WHERE accepted = 1
                 )
@@ -876,9 +879,9 @@ class DetectionRepository:
         run_filter = "" if run_id is None else "WHERE analysis_item.analysis_run_id = ?"
         parameters: tuple[object, ...] = () if run_id is None else (run_id,)
         query = f"""
-            WITH reviewed AS (
+            WITH review_data AS (
                 SELECT detection.id, detection.recording_id, detection.score,
-                       recording.display_name AS recording,
+                       recording.display_name AS filename,
                        current.start_ms,
                        current.end_ms - current.start_ms AS duration_ms,
                        current_species.id AS current_species_id,
@@ -906,13 +909,6 @@ class DetectionRepository:
                            THEN json_extract(analysis_run.settings_json,
                                '$.location.date') END
                        ) AS recorded_at,
-                       coalesce(substr(coalesce(
-                           analysis_item.recorded_at, recording.recorded_at,
-                           CASE WHEN json_extract(analysis_run.settings_json,
-                               '$.location.date_mode') = 'specific'
-                           THEN json_extract(analysis_run.settings_json,
-                               '$.location.date') END
-                       ), 1, 10), 'Unknown') AS date,
                        coalesce(
                            nullif(analysis_item.location_name, ''),
                            nullif(recording.location_name, ''),
@@ -946,11 +942,26 @@ class DetectionRepository:
                 LEFT JOIN analysis_item ON analysis_item.id = detection.analysis_item_id
                 LEFT JOIN analysis_run ON analysis_run.id = analysis_item.analysis_run_id
                 {run_filter}
+            ), timed AS (
+                SELECT review_data.*,
+                       detection_timestamp(recorded_at, filename, start_ms) AS detected_at
+                FROM review_data
+            ), reviewed AS (
+                SELECT timed.*, coalesce(substr(detected_at, 1, 10), 'Unknown') AS date,
+                       CASE WHEN filename IN (
+                           SELECT display_name FROM recording
+                           GROUP BY display_name HAVING count(*) > 1
+                       ) THEN filename || ' [#' || recording_id || ']'
+                       ELSE filename END AS recording
+                FROM timed
             )
             {summary_query}
         """
         connection = connect(self.database_path, readonly=True)
         try:
+            connection.create_function(
+                "detection_timestamp", 3, report_detection_timestamp, deterministic=True
+            )
             if stored_settings(connection)["scope"] == "global":
                 columns += ("birdnet_id",)
             rows = tuple(

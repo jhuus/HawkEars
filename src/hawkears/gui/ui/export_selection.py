@@ -141,12 +141,19 @@ class ExportSelection(QWidget):
         detections, labels = result
         if detections == 0:
             self.preview.setText(self.tr("No detections match these filters."))
-        elif labels is None:
-            self.preview.setText(self.tr("%n matching detections", None, detections))
         else:
-            self.preview.setText(
-                self.tr("%1 labels from %2 matching detections")
-                .replace("%1", str(labels))
-                .replace("%2", str(detections))
+            matches = (
+                self.tr("1 matching detection")
+                if detections == 1
+                else self.tr("%n matching detections", None, detections)
             )
+            if labels is None:
+                self.preview.setText(matches)
+            else:
+                template = (
+                    self.tr("1 label from %1")
+                    if labels == 1
+                    else self.tr("%n labels from %1", None, labels)
+                )
+                self.preview.setText(template.replace("%1", matches))
         self.ready_changed.emit(detections > 0)

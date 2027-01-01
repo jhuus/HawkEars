@@ -3397,6 +3397,13 @@ class ReportsPage(QWidget):
             caption.setObjectName("muted")
             box.addWidget(number)
             box.addWidget(caption)
+            if attribute == "confirmed_value":
+                explanation = self.tr(
+                    "Correct predictions divided by all reviewed detections, "
+                    "including uncertain reviews. Score correctness excludes uncertain reviews."
+                )
+                number.setToolTip(explanation)
+                caption.setToolTip(explanation)
             metrics.addWidget(frame)
         outer.addLayout(metrics)
 
@@ -3542,7 +3549,16 @@ class ReportsPage(QWidget):
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
         self.validated_table.setSortingEnabled(True)
-        self.validated_table.setMinimumHeight(210)
+        self.validated_table.setMinimumHeight(250)
+        self.validated_table.horizontalHeader().setMinimumSectionSize(82)
+        self.validated_table.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.validated_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.validated_table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.validated_table.horizontalHeader().setStyleSheet(
+            "QHeaderView::section { padding: 6px 3px; }"
+        )
         validated_layout.addWidget(self.validated_table)
 
         tabs = QTabWidget()
@@ -3595,9 +3611,9 @@ class ReportsPage(QWidget):
         self._validated_report = report
         headers = {
             "species": self.tr("Species"),
-            "species_code": self.tr("Species code"),
-            "birdnet_id": self.tr("BirdNET ID"),
-            "scientific_name": self.tr("Scientific name"),
+            "species_code": self.tr("Species\ncode"),
+            "birdnet_id": self.tr("BirdNET\nID"),
+            "scientific_name": self.tr("Scientific\nname"),
             "reviewed": self.tr("Reviewed"),
             "accepted": self.tr("Accepted"),
             "incorrect": self.tr("Incorrect"),
@@ -3608,10 +3624,10 @@ class ReportsPage(QWidget):
             "location": self.tr("Location"),
             "detections": self.tr("Detections"),
             "recordings": self.tr("Recordings"),
-            "score_range": self.tr("Score range"),
+            "score_range": self.tr("Score\nrange"),
             "correct": self.tr("Correct"),
-            "correctness_percent": self.tr("Correctness (%)"),
-            "start_seconds": self.tr("Start (seconds)"),
+            "correctness_percent": self.tr("Correctness\n(%)"),
+            "start_seconds": self.tr("Start\n(seconds)"),
             "score": self.tr("Score"),
         }
         self.validated_table.setSortingEnabled(False)
@@ -3638,12 +3654,30 @@ class ReportsPage(QWidget):
                 else:
                     item = QTableWidgetItem()
                     item.setData(Qt.ItemDataRole.DisplayRole, value)
+                if value is not None:
+                    item.setToolTip(str(value))
                 self.validated_table.setItem(row_number, column_number, item)
         header = self.validated_table.horizontalHeader()
-        for column in range(1, len(report.columns)):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-        if report.columns:
-            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for index, column in enumerate(report.columns):
+            title = self.validated_table.horizontalHeaderItem(index)
+            if column == "correctness_percent":
+                title.setToolTip(
+                    self.tr(
+                        "Correct predictions divided by correct and incorrect predictions. "
+                        "Excludes uncertain reviews."
+                    )
+                )
+            else:
+                title.setToolTip(headers.get(column, column))
+            flexible = column in {"species", "scientific_name", "recording", "location"}
+            header.setSectionResizeMode(
+                index,
+                (
+                    QHeaderView.ResizeMode.Stretch
+                    if flexible
+                    else QHeaderView.ResizeMode.ResizeToContents
+                ),
+            )
         self.validated_table.setSortingEnabled(True)
         self.validated_export_button.setEnabled(bool(report.rows))
 
@@ -3679,6 +3713,10 @@ class ReportsPage(QWidget):
                 else:
                     table_item = QTableWidgetItem()
                     table_item.setData(Qt.ItemDataRole.DisplayRole, value)
+                if column == 0:
+                    # Keep the complete CSV row linked to the species through sorting.
+                    table_item.setData(Qt.ItemDataRole.UserRole, row)
+                    table_item.setToolTip(item.species_name)
                 self.table.setItem(row, column, table_item)
         self.table.setSortingEnabled(True)
         self.export_button.setEnabled(bool(summary.species))
@@ -3765,7 +3803,9 @@ class ReportsPage(QWidget):
                         *(("birdnet_id",) if include_ids else ()),
                     )
                 )
-                for item in self._summary.species:
+                for row in range(self.table.rowCount()):
+                    index = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+                    item = self._summary.species[index]
                     writer.writerow(
                         (
                             item.species_name,
@@ -4567,6 +4607,7 @@ class MainWindow(QMainWindow):
         self.results_page.configure_runs([])
         self.results_page.configure_queues([])
         self.results_page.reset_filters()
+        self.reports_page.configure_runs([])
         self._project_open = True
         self.close_project_action.setEnabled(True)
         self._database = database
@@ -5722,9 +5763,6 @@ class MainWindow(QMainWindow):
             )
             return
         self.reports_page.configure_runs(self._database.analysis.list_runs())
-        self.reports_page.set_queue_summaries(
-            self._database.review_queues.list_queues()
-        )
         self.reports_page.set_export_directory(self._database.path.parent)
         self._load_report_summary(self.reports_page.current_run_id())
 
@@ -5734,6 +5772,7 @@ class MainWindow(QMainWindow):
             self.reports_page.set_processing_summary([])
             return
         selected_run_id = int(run_id) if run_id is not None else None
+        self.reports_page.set_queue_summaries(self._report_queues(selected_run_id))
         self.reports_page.set_summary(
             self._database.detections.report_summary(selected_run_id)
         )
@@ -5754,6 +5793,14 @@ class MainWindow(QMainWindow):
             )
         )
 
+    def _report_queues(self, run_id: int | None) -> list[ReviewQueueSummary]:
+        assert self._database is not None
+        return [
+            queue
+            for queue in self._database.review_queues.list_queues()
+            if run_id is None or queue.analysis_run_id == run_id
+        ]
+
     def _export_reviewed_detections(self) -> None:
         if self._database is None:
             return
@@ -5763,11 +5810,7 @@ class MainWindow(QMainWindow):
         def preview(values):
             return repository.export_counts(run_id=run_id, **values)
 
-        queues = [
-            queue
-            for queue in self._database.review_queues.list_queues()
-            if run_id is None or queue.analysis_run_id == run_id
-        ]
+        queues = self._report_queues(run_id)
         dialog = ReviewExportDialog(
             self.reports_page.current_run_label(),
             self._database.species.list(),

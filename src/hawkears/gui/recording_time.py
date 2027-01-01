@@ -1,6 +1,7 @@
 """Shared recording timestamp helpers for GUI display and review sampling."""
 
 import re
+from datetime import datetime, timedelta
 from typing import Optional
 
 
@@ -34,3 +35,33 @@ def detection_time_of_day(
     hour, remainder = divmod(detection_seconds, 3_600)
     minute, second = divmod(remainder, 60)
     return f"{hour:02d}:{minute:02d}:{second:02d}"
+
+
+def report_detection_timestamp(
+    recorded_at: str | None, name: str, start_ms: int
+) -> str | None:
+    """Return the local detection timestamp, preserving date-only metadata."""
+    stamp = recorded_at or ""
+    if len(stamp) > 10:
+        try:
+            start = datetime.fromisoformat(stamp)
+        except ValueError:
+            pass
+        else:
+            return (start + timedelta(milliseconds=start_ms)).isoformat()
+
+    # A date-only site override may still have a clock in the filename.
+    day = stamp[:10]
+    if not day:
+        match = re.search(r"(?<!\d)((?:19|20)\d{6})[_-]\d{6}(?!\d)", name)
+        if not match:
+            return None
+        day = match.group(1)
+    try:
+        midnight = datetime.fromisoformat(day)
+    except ValueError:
+        return stamp[:10] or None
+    seconds = recording_start_seconds(stamp, name)
+    if seconds is None:
+        return midnight.date().isoformat()
+    return (midnight + timedelta(seconds=seconds, milliseconds=start_ms)).isoformat()
