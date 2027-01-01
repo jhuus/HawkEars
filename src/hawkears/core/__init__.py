@@ -1,10 +1,13 @@
-#!/usr/bin/env python3
+"""Core analysis services."""
 
-# This setup allows package users to do "from hawkears.core import analyzer" to
-# access classes and functions defined in core/analyzer.py, etc.
+from importlib import import_module
 
-from . import analyzer
+__all__ = ["analyzer"]
 
-__all__ = [
-    "analyzer",
-]
+
+def __getattr__(name: str):
+    # Keep the public analyzer export without loading the scientific libraries
+    # before the GUI can show its startup window.
+    if name == "analyzer":
+        return import_module(".analyzer", __name__)
+    raise AttributeError(name)

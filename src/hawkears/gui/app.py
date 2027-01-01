@@ -1,5 +1,6 @@
 """Entry point for the HawkEars desktop application."""
 
+from collections.abc import Callable
 import logging
 from pathlib import Path
 import sys
@@ -8,7 +9,11 @@ import traceback
 from hawkears.gui.diagnostics import configure_diagnostics
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    prepare_runtime: Callable[[], None] | None = None,
+) -> int:
     application_arguments = sys.argv if argv is None else argv
     if application_arguments[1:] == ["--packaging-smoke-test"]:
         try:
@@ -34,8 +39,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    from hawkears.gui.ui.main_window import MainWindow
-    from hawkears.core.config_loader import get_config
     from hawkears.gui.i18n import install_translators
     from hawkears.gui.linux_desktop import (
         DESKTOP_FILE_NAME,
@@ -46,25 +49,11 @@ def main(argv: list[str] | None = None) -> int:
         set_windows_app_user_model_id,
     )
     from hawkears.gui.ui.resources import brand_icon
-    from hawkears.gui.ui.theme import STYLESHEET
-    from hawkears.gui.services.class_catalog import (
-        ClassCatalogError,
-        catalog_path,
-        load_class_catalog,
-    )
+    from hawkears.gui.ui.startup import StartupSplash, load_libraries
     from hawkears.core.app_paths import (
         APPLICATION_NAME,
-        is_application_ready,
         resolve_application_paths,
     )
-    from hawkears.gui.ui.setup_dialog import SetupDialog
-
-    try:
-        if install_linux_desktop_integration():
-            logger.info("Linux desktop launcher and icon installed")
-    except OSError:
-        # Desktop integration is optional and must not prevent model setup or use.
-        logger.warning("Could not install Linux desktop integration", exc_info=True)
 
     # Set the identity before QApplication initializes the platform integration.
     # macOS otherwise derives the Dock name from the Python executable, while
@@ -86,13 +75,24 @@ def main(argv: list[str] | None = None) -> int:
     translators = install_translators(app)
     app._hawkears_translators = translators  # type: ignore[attr-defined]
     app.setWindowIcon(brand_icon())
-    app.setStyleSheet(STYLESHEET)
+    splash = StartupSplash()
+    splash.show()
+    app.processEvents()
+    logger.info("Startup splash shown; loading libraries")
+
+    try:
+        if install_linux_desktop_integration():
+            logger.info("Linux desktop launcher and icon installed")
+    except OSError:
+        # Desktop integration is optional and must not prevent model setup or use.
+        logger.warning("Could not install Linux desktop integration", exc_info=True)
 
     from britekit.core.torch_compat import check_torch_versions
 
     try:
         check_torch_versions()
     except RuntimeError as exc:
+        splash.close()
         logger.error("%s", exc)
         QMessageBox.critical(
             None,
@@ -101,8 +101,27 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    if not is_application_ready(paths.data_root):
+    try:
+        ready = load_libraries(paths.data_root, prepare_runtime)
+        from hawkears.gui.ui.main_window import MainWindow
+        from hawkears.core.config_loader import get_config
+        from hawkears.gui.ui.theme import STYLESHEET
+        from hawkears.gui.services.class_catalog import (
+            ClassCatalogError,
+            catalog_path,
+            load_class_catalog,
+        )
+        from hawkears.gui.ui.setup_dialog import SetupDialog
+
+        app.setStyleSheet(STYLESHEET)
+        logger.info("Startup libraries loaded")
+    except BaseException:
+        splash.close()
+        raise
+
+    if not ready:
         setup = SetupDialog(paths.data_root)
+        splash.close()
         if setup.exec() != SetupDialog.DialogCode.Accepted:
             return 0
         paths = resolve_application_paths(setup.data_directory)
@@ -111,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     class_catalog = []
     classes_path = catalog_path(paths.data_root)
     if not classes_path.is_file():
+        splash.close()
         QMessageBox.critical(
             None,
             QCoreApplication.translate("Application", "HawkEars setup required"),
@@ -127,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
                 classes_path, config.hawkears.taxonomy_file, include_birdcode=True
             )
         except (OSError, ClassCatalogError) as error:
+            splash.close()
             QMessageBox.critical(
                 None,
                 QCoreApplication.translate(
@@ -147,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         logger.warning("Could not configure Windows taskbar integration", exc_info=True)
     window.show()
+    splash.close()
     if initial_project is None:
         QTimer.singleShot(0, window.offer_project_copy)
     logger.info("Main window shown")
