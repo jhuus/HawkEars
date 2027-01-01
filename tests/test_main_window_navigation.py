@@ -219,6 +219,7 @@ def test_project_switch_clears_review_and_ignores_pending_spectrogram(
                 10.0,
                 0,
                 12000,
+                recording_end_ms=10_000,
             ),
         )
         assert page._detection_id is None

@@ -2274,6 +2274,12 @@ class SpectrogramView(QWidget):
         self.selection_changed.emit(None)
         self.update()
 
+    def contains_interval(self, start_ms: int, end_ms: int) -> bool:
+        return (
+            self._data is not None
+            and 0 <= start_ms < end_ms <= self._data.recording_end_ms
+        )
+
     def selection_bounds(self) -> tuple[float, float, int, int] | None:
         return self._selection_bounds
 
@@ -2333,7 +2339,7 @@ class SpectrogramView(QWidget):
 
         return QRect(self._selection_anchor, self._selection_current).normalized()
 
-    def _coordinates_for_rect(self, selection) -> tuple[float, float, int, int]:  # type: ignore[no-untyped-def]
+    def _coordinates_for_rect(self, selection) -> tuple[float, float, int, int] | None:  # type: ignore[no-untyped-def]
         if self._data is None:
             raise RuntimeError("Cannot map a selection without spectrogram data.")
         plot = self._plot_rect()
@@ -2342,9 +2348,16 @@ class SpectrogramView(QWidget):
         high_fraction = (selection.top() - plot.top()) / plot.height()
         low_fraction = (selection.bottom() - plot.top()) / plot.height()
         frequency_span = self._data.max_frequency - self._data.min_frequency
-        return (
-            self._data.start_seconds + start_fraction * self._data.duration_seconds,
+        start = self._data.start_seconds + start_fraction * self._data.duration_seconds
+        end = min(
             self._data.start_seconds + end_fraction * self._data.duration_seconds,
+            self._data.recording_end_ms / 1000,
+        )
+        if not self.contains_interval(round(start * 1000), round(end * 1000)):
+            return None
+        return (
+            start,
+            end,
             round(self._data.max_frequency - low_fraction * frequency_span),
             round(self._data.max_frequency - high_fraction * frequency_span),
         )
@@ -2928,8 +2941,26 @@ class ReviewPage(QWidget):
         reviewed = detection.review_verdict is not None
         self.save_button.setEnabled(reviewed)
         self.save_stop_button.setEnabled(reviewed)
-        timestamp = ResultsPage._time_range(detection.start_ms, detection.end_ms)
-        self.detection_meta.setText(f"{detection.recording_name}  ·  {timestamp}")
+        self.refresh_media(
+            detection.recording_name,
+            recording_path,
+            detection.start_ms,
+            detection.end_ms,
+            frequency_bounds,
+        )
+        self.correct_button.setFocus()
+
+    def refresh_media(
+        self,
+        recording_name: str,
+        recording_path: Path,
+        start_ms: int,
+        end_ms: int,
+        frequency_bounds: tuple[int, int] | None,
+    ) -> None:
+        """Reload the clip and overlay without replacing the review draft."""
+        timestamp = ResultsPage._time_range(start_ms, end_ms)
+        self.detection_meta.setText(f"{recording_name}  ·  {timestamp}")
         self._stop_playback()
         self._playback_samples = None
         self._playback_sample_rate = 0
@@ -2938,19 +2969,18 @@ class ReviewPage(QWidget):
         self.playback_gain.setEnabled(False)
         self.high_pass.setEnabled(False)
         self.low_pass.setEnabled(False)
-        self._detection_start_ms = detection.start_ms
-        self._detection_end_ms = detection.end_ms
-        midpoint_ms = (detection.start_ms + detection.end_ms) // 2
+        self._detection_start_ms = start_ms
+        self._detection_end_ms = end_ms
+        midpoint_ms = (start_ms + end_ms) // 2
         self._context_start_ms = max(0, midpoint_ms - 5_000)
         self.play_context_button.setEnabled(False)
         self.play_detection_button.setEnabled(False)
         self.spectrogram.load(
             recording_path,
-            detection.start_ms / 1000,
-            detection.end_ms / 1000,
+            start_ms / 1000,
+            end_ms / 1000,
             frequency_bounds,
         )
-        self.correct_button.setFocus()
 
     @Slot(object)
     def _selection_changed(
@@ -2958,7 +2988,9 @@ class ReviewPage(QWidget):
     ) -> None:
         available = selection is not None and self._detection_id is not None
         self.apply_bounds_button.setEnabled(available)
-        self.manual_button.setEnabled(available and bool(self._correction_species_names))
+        self.manual_button.setEnabled(
+            available and bool(self._correction_species_names)
+        )
         self.clear_bounds_button.setEnabled(available)
         if selection is None:
             self.bounds_status.setText(
@@ -5987,6 +6019,10 @@ class MainWindow(QMainWindow):
         selection = self.review_page.spectrogram.selection_bounds()
         if self._database is None or self._review_position is None or selection is None:
             return
+        start, end, low, high = selection
+        start_ms, end_ms = round(start * 1000), round(end * 1000)
+        if not self.review_page.spectrogram.contains_interval(start_ms, end_ms):
+            return
         dialog = QDialog(self)
         dialog.setWindowTitle(self.tr("Add manual detection"))
         layout = QVBoxLayout(dialog)
@@ -6024,7 +6060,6 @@ class MainWindow(QMainWindow):
                     ),
                 )
                 continue
-            start, end, low, high = selection
             try:
                 recording_id = self._database.detections.get(
                     self._review_position.detection_id
@@ -6033,8 +6068,8 @@ class MainWindow(QMainWindow):
                 self._database.detections.create_manual(
                     recording_id,
                     target.id,
-                    round(start * 1000),
-                    round(end * 1000),
+                    start_ms,
+                    end_ms,
                     frequency_bounds=(low, high),
                 )
             except (LookupError, ValueError, sqlite3.DatabaseError) as error:
@@ -6060,12 +6095,16 @@ class MainWindow(QMainWindow):
         low_frequency_hz: int,
         high_frequency_hz: int,
     ) -> None:
-        if self._database is None:
+        if (
+            self._database is None
+            or self._review_position is None
+            or self._review_position.detection_id != detection_id
+            or not self.review_page.spectrogram.contains_interval(start_ms, end_ms)
+        ):
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        QApplication.processEvents()
         try:
-            self._database.detections.revise(
+            updated = self._database.detections.revise(
                 detection_id,
                 start_ms=start_ms,
                 end_ms=end_ms,
@@ -6073,7 +6112,14 @@ class MainWindow(QMainWindow):
                 notes="Detection bounds adjusted during review.",
             )
             self._results_dirty = True
-            self._request_review(lambda seq, cancel: seq.position(detection_id, cancel))
+            recording = self._database.recordings.get(updated.recording_id)
+            self.review_page.refresh_media(
+                recording.display_name,
+                recording.resolved_path(self._database.path),
+                start_ms,
+                end_ms,
+                (low_frequency_hz, high_frequency_hz),
+            )
         except (LookupError, ValueError, sqlite3.DatabaseError) as error:
             QMessageBox.critical(
                 self, self.tr("Could not apply detection bounds"), str(error)

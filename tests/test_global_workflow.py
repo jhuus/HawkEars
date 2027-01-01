@@ -8,6 +8,7 @@ from threading import Event
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog
 
@@ -26,6 +27,7 @@ from hawkears.gui.services.import_runner import HawkEarsImportRunner
 from hawkears.gui.services.label_export_runner import LabelExportRunner
 from hawkears.gui.services.result_importer import parse_hawkears_output
 from hawkears.gui.services.species_selection import SpeciesLookup
+from hawkears.gui.services.spectrogram import ReviewSpectrogram
 from hawkears.gui.ui.label_export_dialog import LabelExportDialog
 from hawkears.gui.ui.main_window import MainWindow
 from hawkears.gui.ui.review_queue_dialog import ReviewQueueDialog
@@ -262,6 +264,19 @@ def test_accent_insensitive_results_and_review(tmp_path):
             assert pager.fetch(db.path, query, 1, 0, Event()).total == 0
 
 
+def _review_context():
+    return ReviewSpectrogram(
+        values=np.zeros((8, 8)),
+        audio_samples=np.zeros(160_000),
+        sample_rate=16_000,
+        start_seconds=0.0,
+        duration_seconds=10.0,
+        min_frequency=0,
+        max_frequency=12_000,
+        recording_end_ms=3500,
+    )
+
+
 def test_manual_annotation_has_its_own_bounds_and_code_fallback(
     project, app, tmp_path, monkeypatch
 ):
@@ -271,6 +286,7 @@ def test_manual_annotation_has_its_own_bounds_and_code_fallback(
     try:
         window._activate_project("World", database=db)
         window._review_position = ReviewPosition(1, 1, 1, None)
+        window.review_page.spectrogram._data = _review_context()
         monkeypatch.setattr(
             window.review_page.spectrogram,
             "selection_bounds",
@@ -398,3 +414,52 @@ def test_duplicate_recordings_round_trip_with_relative_paths(tmp_path, world, fm
         (paths[0], 0),
         (paths[1], 1),
     }
+
+
+def test_review_bounds_guard_and_draft_preservation(
+    project, app, tmp_path, monkeypatch
+):
+    window = MainWindow(class_catalog=[], application_paths=ApplicationPaths(tmp_path))
+    page = window.review_page
+    view = page.spectrogram
+    monkeypatch.setattr(window, "_remember_project", lambda path: None)
+    monkeypatch.setattr(view, "_start_load", lambda request: None)
+    try:
+        window._activate_project("World", database=project)
+        window._review_ready(ReviewPosition(1, 1, 1, None), True)
+        view._data = _review_context()
+        page.incorrect_button.click()
+        page.correction.setEditText("BN-2922")
+        page.notes.setPlainText("Draft — check species")
+
+        # Bypass the drag handler to exercise both save guards.
+        original = project.detections.get(1)
+        monkeypatch.setattr(view, "selection_bounds", lambda: (3.6, 4.0, 300, 900))
+        monkeypatch.setattr(
+            QDialog, "exec", lambda self: pytest.fail("Invalid selection")
+        )
+        window._add_manual_detection()
+        window._apply_detection_bounds(1, 2000, 3501, 300, 900)
+        assert project.detections.get(1) == original
+        assert len(project.detections.list_results()) == 1
+
+        monkeypatch.setattr(view, "selection_bounds", lambda: (2.0, 3.5, 300, 900))
+        page._apply_bounds()
+        updated = project.detections.get(1)
+        assert updated.original == original.original
+        assert (updated.current.start_ms, updated.current.end_ms) == (2000, 3500)
+        assert (view._detection_start, view._detection_end) == (2.0, 3.5)
+        assert view._frequency_bounds == (300, 900)
+        assert page.incorrect_button.isChecked()
+        assert page.correction.currentText() == "BN-2922"
+        assert page.notes.toPlainText() == "Draft — check species"
+        assert page.save_stop_button.isEnabled()
+        assert project.detections.get_result(1).review_verdict is None
+        page.save_stop_button.click()
+        saved = project.detections.get_result(1)
+        assert saved.birdnet_id == "BN-2922"
+        assert saved.review_notes == "Draft — check species"
+        assert (saved.start_ms, saved.end_ms) == (2000, 3500)
+    finally:
+        window.close()
+        app.processEvents()

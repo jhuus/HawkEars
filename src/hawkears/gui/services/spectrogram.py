@@ -23,6 +23,7 @@ class ReviewSpectrogram:
     duration_seconds: float
     min_frequency: int
     max_frequency: int
+    recording_end_ms: int
 
 
 def load_playback_audio(
@@ -198,6 +199,11 @@ class ReviewSpectrogramGenerator:
                     context_audio, (0, sample_count - len(context_audio))
                 )
             playback_sample_rate = int(sample_rate)
+        # Context audio is padded. Use the decoded source before resampling
+        # and keep only complete milliseconds in the annotation time base.
+        duration = getattr(audio, "source_duration", None)
+        if duration is None:
+            duration = len(signal) / sample_rate
         return ReviewSpectrogram(
             values=np.asarray(specs[0], dtype=np.float32),
             audio_samples=context_audio,
@@ -206,6 +212,7 @@ class ReviewSpectrogramGenerator:
             duration_seconds=context_seconds,
             min_frequency=self._min_frequency,
             max_frequency=self._max_frequency,
+            recording_end_ms=int(duration * 1000 + 1e-9),
         )
 
     def _audio_processor(self) -> Audio:

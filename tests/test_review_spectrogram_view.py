@@ -795,6 +795,7 @@ def test_spectrogram_selection_maps_to_time_and_frequency_bounds():
             duration_seconds=10.0,
             min_frequency=200,
             max_frequency=12_000,
+            recording_end_ms=30_000,
         )
         plot = view._plot_rect()
         selection = QRect(
@@ -1015,3 +1016,36 @@ def test_run_history_shows_saved_models_and_measured_audio(tmp_path):
     dialog.close()
     page.close()
     app.processEvents()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_review_drag_clips_to_real_audio_and_clears_padded_selection(reverse):
+    from PySide6.QtCore import QPoint
+
+    app = QApplication.instance() or QApplication([])
+    view = SpectrogramView()
+    try:
+        view.resize(1000, 400)
+        view._data = ReviewSpectrogram(
+            np.zeros((8, 8)), np.zeros(160_000), 16_000, 4.701, 10.0, 0, 13000, 10402
+        )
+        plot = view._plot_rect()
+
+        def drag(left, right):
+            a = QPoint(plot.left() + round(left * plot.width()), plot.top() + 40)
+            b = QPoint(plot.left() + round(right * plot.width()), plot.bottom() - 40)
+            if reverse:
+                a, b = b, a
+            QTest.mousePress(view, Qt.LeftButton, Qt.NoModifier, a)
+            QTest.mouseRelease(view, Qt.LeftButton, Qt.NoModifier, b)
+
+        drag(0.4, 0.95)
+        start, end, low, high = view.selection_bounds()
+        assert start == pytest.approx(8.701, abs=0.02)
+        assert end == 10.402
+        assert high > low
+        drag(0.7, 0.95)
+        assert view.selection_bounds() is None
+    finally:
+        view.shutdown()
+        app.processEvents()

@@ -67,6 +67,7 @@ def test_review_spectrogram_uses_display_scale_without_changing_inference(monkey
             calls["configured_min_frequency"] = cfg.audio.min_freq
 
         def load(self, path):
+            self.source_duration = 22.402539
             calls["path"] = path
             return np.ones(100), 28_000
 
@@ -92,6 +93,7 @@ def test_review_spectrogram_uses_display_scale_without_changing_inference(monkey
     assert calls["start_times"] == [16.5]
     assert result.values.shape == (192, 1280)
     assert result.audio_samples.shape == (160_000, 2)
+    assert result.recording_end_ms == 22_402
     assert result.sample_rate == 16_000
     assert result.min_frequency == 0
     assert result.max_frequency == 13_000
