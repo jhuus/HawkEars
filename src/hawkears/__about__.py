@@ -3,4 +3,4 @@
 # SPDX-FileCopyrightText: 2025-present Jan Huus <jhuus1@gmail.com>
 #
 # SPDX-License-Identifier: MIT
-__version__ = "2.4.1b7"
+__version__ = "3.0.0b1"

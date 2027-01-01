@@ -20,7 +20,9 @@
 - [User Feedback](#user-feedback)
 
 ## Introduction
-HawkEars detects animal sounds in audio recordings and helps you review the results. The [Canada / Northern USA catalog](install/canada/data/classes.csv) offers 431 targets across birds, amphibians and mammals. Global scope uses 11,560 BirdNET classes. The models you select determine which targets are supported.
+HawkEars detects animal sounds in audio recordings and helps you review the results. It comes with its own models. Starting with version 3.0, HawkEars also offers BirdCODE and BirdNET models as optional downloads. You can use the three model families individually or combine their predictions in an ensemble.
+
+The [Canada / Northern USA catalog](install/canada/data/classes.csv) contains 435 classes, including 383 birds, 15 amphibians and 33 mammals. Global scope uses 11,560 BirdNET classes. The models you select determine which targets are supported.
 
 The graphical interface provides a complete, project-based analysis workflow: select recordings and target species, run analysis, explore detections, and review them with spectrograms and audio playback. For larger datasets, saved review queues let you focus on a reproducible subset of detections. You can correct identifications and detection bounds, add notes, and export summary reports or audio labels. Projects retain analysis settings, results and review history so you can return to your work later.
 
@@ -48,14 +50,18 @@ doi = {https://doi.org/10.1016/j.ecoinf.2025.103122},
 
 This repository contains HawkEars 2.0 and later versions. Because version 2.0 was a complete rewrite, using all new code based on [BriteKit](https://github.com/jhuus/BriteKit/), we used a new GitHub repository. HawkEars 1.0, which is described in the paper referenced above, is still available [here](https://github.com/jhuus/HawkEars1/).
 
-If you use BirdCODE-only or combined mode, also cite Fine, A., Hoffman, B., et al. (2026), [*BirdCODE: Detecting bird communication at scale*](https://doi.org/10.64898/2026.07.31.742086), bioRxiv. HawkEars supports both the regional and full versions of [Earth Species Project’s BirdCODE model](https://huggingface.co/EarthSpeciesProject/sed-birdcode).
+If you use BirdCODE-only or combined mode, also cite Fine, A., Hoffman, B., et al. (2026), [*BirdCODE: Detecting bird communication at scale*](https://doi.org/10.64898/2026.07.31.742086), bioRxiv. HawkEars supports the full version of [Earth Species Project’s BirdCODE model](https://huggingface.co/EarthSpeciesProject/sed-birdcode) as well as a regional version with a pruned classifier head for improved performance.
+
+If you use BirdNET alone or in combination with other models, also cite Lasseck, M., Eibl, M., Klinck, H., & Kahl, S. (2026), [*BirdNET+ V3.0 model developer preview*](https://doi.org/10.5281/zenodo.20703646) (Preview 3.1), Zenodo. HawkEars supports [BirdNET+](#installing-birdnet-for-the-cli) in both Canada and global scopes.
 
 ## License
 HawkEars is distributed under the terms of the [MIT](https://spdx.org/licenses/MIT.html) license.
 
-BirdCODE attribution and full license texts are provided in the [third-party notices](install/canada/data/licenses/THIRD-PARTY-NOTICES.md). They are also included in the installed data and BirdCODE checkpoint archive.
+The [third-party notices](install/canada/data/licenses/THIRD-PARTY-NOTICES.md) provide BirdCODE attribution and link to the full license texts. HawkEars includes these files in `data/licenses/`. When you install BirdCODE, HawkEars also saves a copy of each file in `data/ckpt-birdcode/licenses/`.
 
-The Canadian bird community tables are derived from checklists contributed by eBird participants and provided by the Cornell Lab of Ornithology. The [eBird Terms of Use](install/canada/data/community-v1/terms_of_use.txt) apply to these tables. Include those terms with any redistribution. Commercial use requires prior written permission from the Cornell Lab of Ornithology.
+The [BirdNET+ Developer Preview terms of use](https://zenodo.org/records/20703646/files/TERMS_OF_USE.txt?download=1) describe the CC BY-SA 4.0 license, attribution requirements and additional restrictions. When you install BirdNET, HawkEars saves a copy of the terms in `data/ckpt-birdnet/TERMS_OF_USE.txt`.
+
+HawkEars uses bird species co-occurrence statistics to help reduce false positives. These statistics are derived from checklists contributed by eBird participants and provided by the Cornell Lab of Ornithology. The [eBird Terms of Use](install/canada/data/community-v1/terms_of_use.txt) apply to these statistics. Include those terms with any redistribution. Commercial use requires prior written permission from the Cornell Lab of Ornithology.
 
 eBird Basic Dataset. Version: EBD_relSep-2024. Cornell Lab of Ornithology, Ithaca, New York. Sep 2024.
 
@@ -197,82 +203,6 @@ run `hawkears init --models birdcode --dest <data-directory>` in the same
 environment used to launch the GUI. A standalone executable needs a build
 that includes the BirdCODE runtime.
 
-### Verifying a GUI release
-
-Install the wheel in an environment with the patched BirdCODE runtime.
-Use a separate data directory with HawkEars 2.4, BirdNET, full BirdCODE
-and the default ensemble weights. From outside the checkout, run
-
-```bash
-python /path/to/HawkEars/tools/verify_gui_release.py <data-directory>
-```
-
-This checks target coverage for all seven model combinations in each scope,
-analyzes the bundled Common Yellowthroat sample in temporary projects and
-reopens each project to verify the detections. It downloads no models.
-
-### Verifying frame caching
-
-Run `python tools/verify_frame_cache.py <data-directory>` from the checkout
-with all three model families installed. The check runs all seven model
-combinations in each scope with one HawkEars network where applicable.
-For a smaller check, add `--scope canada --mode he --models 4`.
-Use `--recording <file>` to test a longer sample.
-
-The tool copies the sample into a temporary directory, creates a cache,
-lowers the threshold and checks that the cached detections, scores, class
-order and coverage match fresh inference exactly. Timings include setup
-and frame export. The first run may also include one-time library startup.
-Cache sizes include the shared metadata for that configuration.
-
-## Generating Teacher Targets
-
-Generate BriteKit-compatible distillation targets for the segments and classes
-in a training store (or a legacy training pickle with stable segment IDs):
-
-```bash
-hawkears teacher-targets training-store --db data/training.db \
-  --model-mode hawkears+birdcode --dry-run
-
-hawkears teacher-targets training-store --db data/training.db \
-  --model-mode hawkears+birdcode -o teacher-targets
-```
-
-`--dry-run` checks that every segment resolves to a recording in the training
-SQLite database and that every referenced audio file exists. It reports all
-missing links/files without loading models, decoding audio, or creating output.
-It checks recording IDs against the store when available. Run from the directory
-where relative recording paths stored in the database resolve correctly.
-
-By default the output follows the training store class order. Pass `--classes`
-to select output columns in CSV `Code` order. Every segment keeps its original ID
-and row order, including segments labeled with an unselected class. BriteKit maps
-the teacher columns to student classes by code during multi-label training.
-HawkEars uses stored spectrograms, which must match its checkpoint source
-representation. BirdCODE (and BirdNET, when selected) uses database offsets to
-score the corresponding audio clips, padding recording boundaries with silence.
-Clips are scored independently, so context differs from full-recording analysis.
-Recordings are decoded once per source file. `--db` is required for external model
-families; HawkEars-only generation can use the stored spectrograms without it.
-
-Regional calibration is applied before averaging the available model families,
-with species-specific weights in multi-family modes. Each family defaults to weight 1.
-Both commands read overrides from `hawkears.ensemble_weights_file`, which defaults
-to `data/ensemble-weights.json` with a packaged regional fallback.
-Occurrence filters, heuristics and detection cutoffs
-are omitted. Missing coverage from every teacher is an error, rather than a
-negative training label. Segment targets use normalized LSE over the combined
-frame log odds, with `--lse-temp 0.5` by default. `--hard THRESHOLD` thresholds
-segment and frame probabilities after combination and segment pooling.
-
-Output is a new indexed BriteKit teacher-target store with float32 segment
-probabilities, float16 frame probabilities, source/checkpoint fingerprints,
-class codes, segment IDs, and inference metadata. Existing output directories
-are preserved. Use `--checkpoints` to override the HawkEars checkpoint path;
-external checkpoint paths and calibration come from configuration. `--cfg`,
-`--data-root`, `--device`, and `--batch-size` are also supported. See
-`hawkears teacher-targets --help` for all options.
-
 ## Analyzing Recordings
 
 ### Overview
@@ -304,7 +234,15 @@ In Canadian scope, species are identified by default using [4-letter banding cod
 
 ### Including or Excluding Species
 
-By default, labels are generated for birds only. This is because amphibians, mammals and other classes are listed in `data/exclude.txt`, initialized from the [packaged exclusion list](install/canada/data/exclude.txt). You can use the --include or --exclude options to control which classes are included in the output. For example, if you are only interested in Ovenbirds and Tennessee Warblers, create a file called, for example, data/my_include.txt with those two names (one per line), and specify "--include data/my_include.txt".
+By default, `hawkears analyze` includes all supported birds, amphibians and mammals in Canada scope. The [packaged exclusion list](install/canada/data/exclude.txt) excludes only Insects, Noise, Other and Speech. If you upgraded from an earlier version, check your local `data/exclude.txt` for additional exclusions.
+
+Use `--include` to limit output to the classes in a text file. Use `--exclude` to replace the default exclusion list with your own file. Both files accept one class name or code per line. If a class appears in both lists, HawkEars excludes it.
+
+To report only Ovenbirds and Tennessee Warblers, put `Ovenbird` and `Tennessee Warbler` on separate lines in `data/my_include.txt` and pass the file to `--include`.
+
+```sh
+hawkears analyze recordings --include data/my_include.txt
+```
 
 ### Location and Date Processing
 
@@ -380,7 +318,7 @@ The `analyze` command requires an input path, supplied either as a positional ar
 * `--include <text file>`
     * List one class name or code per line. Analysis stops before processing recordings if any entry is unknown or unsupported by every selected model with positive weight. Single-family runs ignore ensemble weights. Without an include list, unsupported classes are skipped.
 * `--exclude <text file>`
-    * Path to text file listing common names of classes to exclude. If specified, include all other species. Review the default file in data/exclude.txt, and be sure to specify classes such as Noise and Other, which should always be excluded.
+    * List one class name or code per line. This file replaces `data/exclude.txt`. Exclusions take precedence over `--include`. See [Including or Excluding Species](#including-or-excluding-species).
 * `--seg <seconds>`
     * Specify this if you want fixed-length output labels. Otherwise, variable-length labels are generated. For each species, all model combinations use 75% of the highest frame score and 25% of the second highest in each window. The frames can be nonconsecutive. A one-frame window uses that frame as its pooled score.
     * In Canada, `--seg 4` automatically applies [window calibration](region-data/canada/README.md#four-second-window-calibration) after pooling and before the confidence threshold. The fit depends on the model combination and number of HawkEars models. BirdNET combinations require one-second overlap. Variable-length labels and frame exports are unchanged.
