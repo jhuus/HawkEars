@@ -20,6 +20,7 @@ from PySide6.QtCore import (
     QIODevice,
     QObject,
     QSettings,
+    QSignalBlocker,
     QStringListModel,
     QThread,
     QTimer,
@@ -122,6 +123,7 @@ from hawkears.gui.services.species_selection import SpeciesLookup, supports_song
 from hawkears.gui.services.results_loader import QueryTask, ResultsLoader
 from hawkears.gui.recording_time import detection_time_of_day
 from hawkears.gui.ui.analysis_run_display import (
+    detection_count_text,
     run_configuration,
     run_counts,
     run_details,
@@ -1332,7 +1334,11 @@ class AnalysisPage(QWidget):
         self._set_activity_visible(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.status.setText(self.tr("Complete · %n detections", None, detection_count))
+        self.status.setText(
+            self.tr("Complete · %1").replace(
+                "%1", detection_count_text(detection_count)
+            )
+        )
         self.cancel_button.setVisible(False)
         self.run_button.setText(self.tr("Start new run"))
         self.import_button.setEnabled(self._import_ready)
@@ -1357,7 +1363,7 @@ class AnalysisPage(QWidget):
         self.progress.setValue(0)
         format_label = "CSV" if format_name == "csv" else self.tr("Audacity labels")
         self.status.setText(
-            self.tr("Imported %n detections", None, detection_count)
+            self.tr("Imported %1").replace("%1", detection_count_text(detection_count))
             + self.tr(" from %n file(s)", None, file_count)
             + f" · {format_label}"
         )
@@ -1381,7 +1387,9 @@ class AnalysisPage(QWidget):
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.status.setText(
-            self.tr("Cancelled · %n detections saved", None, detection_count)
+            self.tr("Cancelled · %1 saved").replace(
+                "%1", detection_count_text(detection_count)
+            )
         )
         self.cancel_button.setVisible(False)
         self.run_button.setText(self.tr("Start new run"))
@@ -1682,7 +1690,7 @@ class ResultsPage(QWidget):
         outer.addWidget(self.table, 1)
 
         footer = QHBoxLayout()
-        self.count = QLabel(self.tr("%n detections", None, 0))
+        self.count = QLabel(detection_count_text(0))
         self.count.setObjectName("muted")
         self.open_button = QPushButton(self.tr("Review displayed results"))
         self.open_button.setToolTip(
@@ -1894,6 +1902,17 @@ class ResultsPage(QWidget):
         self.queue.blockSignals(blocked)
         self._sync_review_order()
 
+    def reset_filters(self) -> None:
+        """Reset filters without requesting a page from the previous source."""
+        with (
+            QSignalBlocker(self.search),
+            QSignalBlocker(self.species),
+            QSignalBlocker(self.review),
+        ):
+            self.search.clear()
+            self.species.setCurrentIndex(0)
+            self.review.setCurrentIndex(0)
+
     def select_unreviewed(self) -> None:
         self.review.setCurrentIndex(self.review.findData("unreviewed"))
 
@@ -1968,13 +1987,15 @@ class ResultsPage(QWidget):
 
         total = page.total if page is not None else 0
         count = len(detections)
-        self.count.setText(
-            self.tr("%1–%2 of %n detections", None, total)
-            .replace("%1", str(offset + 1))
-            .replace("%2", str(offset + count))
-            if count
-            else self.tr("%n detections", None, 0)
-        )
+        label = detection_count_text(total)
+        if total > 1 and count:
+            label = (
+                self.tr("%1–%2 of %3")
+                .replace("%1", str(offset + 1))
+                .replace("%2", str(offset + count))
+                .replace("%3", label)
+            )
+        self.count.setText(label)
         self.open_button.setEnabled(bool(count))
         self.previous_page.setEnabled(bool(count and offset > 0))
         self.next_page.setEnabled(bool(count and offset + count < total))
@@ -2017,10 +2038,10 @@ class ResultsPage(QWidget):
     @staticmethod
     def _time_range(start_ms: int, end_ms: int) -> str:
         def format_time(value: int) -> str:
-            total_seconds = value / 1000
-            minutes = int(total_seconds // 60)
-            seconds = total_seconds - minutes * 60
-            return f"{minutes:02d}:{seconds:04.1f}"
+            total_tenths = (value + 50) // 100
+            minutes, remainder = divmod(total_tenths, 600)
+            seconds, tenths = divmod(remainder, 10)
+            return f"{minutes:02d}:{seconds:02d}.{tenths}"
 
         return f"{format_time(start_ms)}–{format_time(end_ms)}"
 
@@ -4510,6 +4531,10 @@ class MainWindow(QMainWindow):
         self._class_catalog = catalog
         self.review_page.set_class_catalog(catalog)
         self._reset_results_page()
+        # Run and queue IDs are local to a project.
+        self.results_page.configure_runs([])
+        self.results_page.configure_queues([])
+        self.results_page.reset_filters()
         self._project_open = True
         self.close_project_action.setEnabled(True)
         self._database = database
@@ -5482,6 +5507,7 @@ class MainWindow(QMainWindow):
                     self, self.tr("Could not create review queue"), str(error)
                 )
                 return
+        self.results_page.reset_filters()
         self._load_results(selected_run_id=run_id, selected_queue_id=queue_id)
 
     def _create_review_queue_batch(
@@ -5820,9 +5846,17 @@ class MainWindow(QMainWindow):
         QMessageBox.information(
             self,
             self.tr("Audio labels exported"),
-            self.tr("Exported %n detections in %1 files as %2.", None, detection_count)
-            .replace("%1", str(recording_count))
-            .replace("%2", format_name),
+            self.tr("Exported %1 in %2 as %3.")
+            .replace("%1", detection_count_text(detection_count))
+            .replace(
+                "%2",
+                (
+                    self.tr("1 file")
+                    if recording_count == 1
+                    else self.tr("%n files", None, recording_count)
+                ),
+            )
+            .replace("%3", format_name),
         )
 
     def _audio_label_export_failed(self, message: str) -> None:

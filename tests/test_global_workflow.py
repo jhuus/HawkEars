@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QDialog
 
 from hawkears.core.app_paths import ApplicationPaths
 from hawkears.gui.database import ProjectDatabase
-from hawkears.gui.database.records import ReviewVerdict
+from hawkears.gui.database.records import ReviewVerdict, SpeciesDefinition
 from hawkears.gui.database.result_queries import (
     ResultQuery,
     ResultsPager,
@@ -223,6 +223,43 @@ def test_search_and_review_use_same_paged_query(project):
         assert (
             pager.fetch(db.path, ResultQuery(search="BN-700"), 1, 0, Event()).total == 0
         )
+
+
+def test_accent_insensitive_results_and_review(tmp_path):
+    db = ProjectDatabase.create(tmp_path / "accents.hawkears", "Accents")
+    species = db.species.ensure_catalog_species(
+        SpeciesDefinition(
+            "hawkears:TEST", "Test", "Mésange", "Genus spéciès", "TEST", None, 0
+        )
+    )
+    recording = db.recordings.add(tmp_path / "Fore\u0302t.wav", location_name="Québec")
+    run = db.analysis.create_run(
+        "test", {}, species_ids=[species.id], recording_ids=[recording.id]
+    )
+    item = db.analysis.item_ids(run)[recording.id]
+    detection = db.detections.create_inferred(
+        recording.id, item, species.id, 0, 1000, 0.8
+    )
+    with closing(ResultsPager()) as pager, closing(ReviewSequence()) as sequence:
+        for term in (
+            "quebec",
+            "QUE\u0301BEC",
+            "mesange",
+            "species",
+            "foret",
+            "Forêt",
+            "fórèt.wav",
+        ):
+            query = ResultQuery(run_id=run, search=term)
+            page = pager.fetch(db.path, query, 1, 0, Event())
+            assert page.total == 1, term
+            assert page.detections[0].location_name == "Québec"
+            assert page.detections[0].species_name == "Mésange"
+            position = sequence.start(db.path, query, detection.id, Event())
+            assert position.detection_id == detection.id
+        for term in ("quebex", "\u0301"):
+            query = ResultQuery(run_id=run, search=term)
+            assert pager.fetch(db.path, query, 1, 0, Event()).total == 0
 
 
 def test_manual_annotation_has_its_own_bounds_and_code_fallback(

@@ -588,3 +588,16 @@ def test_cache_panel_and_project_preference(tmp_path):
     finally:
         window.close()
         app.processEvents()
+
+
+@pytest.mark.parametrize(
+    "start_ms, end_ms, expected",
+    [
+        (0, 10_402, "00:00.0–00:10.4"),
+        (59_949, 59_950, "00:59.9–01:00.0"),
+        (59_975, 60_005, "01:00.0–01:00.0"),
+        (3_599_990, 3_600_100, "60:00.0–60:00.1"),
+    ],
+)
+def test_detection_offsets_round_before_minute_rollover(start_ms, end_ms, expected):
+    assert main_window.ResultsPage._time_range(start_ms, end_ms) == expected

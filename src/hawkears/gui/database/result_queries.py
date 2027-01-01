@@ -4,6 +4,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
+from unicodedata import combining, normalize
 
 from hawkears.gui.database.connection import connect
 from hawkears.gui.database.records import DetectionResult, ReviewVerdict
@@ -118,6 +119,14 @@ def result_from_row(row: sqlite3.Row) -> DetectionResult:
     )
 
 
+def _fold_search(text: str) -> str:
+    """Compare names without case or accents, preserving the displayed text."""
+    folded = text.casefold()
+    if folded.isascii():
+        return folded
+    return "".join(char for char in normalize("NFD", folded) if not combining(char))
+
+
 def result_location(
     location_name: str | None,
     region_code: str | None,
@@ -203,7 +212,11 @@ class ResultQuery:
                 "OR lower(species_code) = ? OR lower(ebird_code) = ? OR lower(birdnet_id) = ? "
                 f"OR instr(fold({_DATE}), ?) OR instr(fold({_LOCATION}), ?))"
             )
-            params.extend([self.search.lower()] * 8)
+            # Keep identifiers exact. A bare combining mark must not become
+            # an empty substring, which SQLite would match in every row.
+            term = _fold_search(self.search) or self.search
+            code = self.search.lower()
+            params.extend((term, term, term, code, code, code, term, term))
         if self.species is not None:
             clauses.append("species_name = ?")
             params.append(self.species)
@@ -237,7 +250,7 @@ def _open_query(path: Path, query: ResultQuery, cancel: Event) -> sqlite3.Connec
     db.set_progress_handler(cancel.is_set, 1000)
     # Large sorts and the review sequence can spill to disk.
     db.execute("PRAGMA temp_store = FILE")
-    db.create_function("fold", 1, str.lower, deterministic=True)
+    db.create_function("fold", 1, _fold_search, deterministic=True)
     db.create_function("result_location", 4, result_location, deterministic=True)
     db.create_function("detection_clock", 3, detection_time_of_day, deterministic=True)
     labels = dict(query.review_labels)

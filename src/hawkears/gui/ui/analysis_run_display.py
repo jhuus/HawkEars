@@ -23,14 +23,20 @@ def run_label(run: AnalysisRunSummary) -> str:
     return f"{name} · {status} · {run.created_at[:10]}"
 
 
+def detection_count_text(count: int) -> str:
+    if count == 1:
+        return QCoreApplication.translate("AnalysisRunDisplay", "1 detection")
+    return QCoreApplication.translate("AnalysisRunDisplay", "%n detections", None, count)
+
+
 def run_counts(run: AnalysisRunSummary) -> str:
     return (
         QCoreApplication.translate(
-            "AnalysisRunDisplay", "%1/%2 recordings completed · %3 detections"
+            "AnalysisRunDisplay", "%1/%2 recordings completed · %3"
         )
         .replace("%1", str(run.completed_recordings))
         .replace("%2", str(run.total_recordings))
-        .replace("%3", str(run.detection_count))
+        .replace("%3", detection_count_text(run.detection_count))
     )
 
 
