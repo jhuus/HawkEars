@@ -47,7 +47,7 @@ class StartupSplash(QWidget):
         heading.addWidget(version)
         heading.addStretch()
         text.addLayout(heading)
-        text.addWidget(QLabel(self.tr("Loading libraries…")))
+        text.addWidget(QLabel(self.tr("Initializing...")))
         row.addLayout(text)
 
 

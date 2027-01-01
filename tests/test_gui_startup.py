@@ -27,7 +27,7 @@ def check_startup(root, prepare_runtime):
     splash = next(w for w in QApplication.topLevelWidgets()
                   if isinstance(w, startup.StartupSplash))
     assert splash.isVisible()
-    assert any(label.text() == "Loading libraries…" for label in splash.findChildren(QLabel))
+    assert any(label.text() == "Initializing..." for label in splash.findChildren(QLabel))
     assert not libraries.intersection(sys.modules)
     assert not load(root, prepare_runtime)
     assert libraries.issubset(sys.modules)
