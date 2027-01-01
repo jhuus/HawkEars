@@ -2,6 +2,8 @@
 
 import sys
 
+from hawkears.gui.app import main
+
 
 def _disable_numba_decorator_caching() -> None:
     """Avoid caches that require Python sources omitted from the bundle."""
@@ -17,12 +19,9 @@ def _disable_numba_decorator_caching() -> None:
         setattr(numba, decorator_name, without_cache)
 
 
-_disable_numba_decorator_caching()
-
-from hawkears.gui.app import main  # noqa: E402
-
 if sys.argv[1:] == ["--packaging-smoke-test"]:
     try:
+        _disable_numba_decorator_caching()
         from birdcode_smoke import check_birdcode
 
         check_birdcode()
@@ -35,4 +34,4 @@ if sys.argv[1:] == ["--packaging-smoke-test"]:
         )
         raise SystemExit(1)
 
-raise SystemExit(main())
+raise SystemExit(main(prepare_runtime=_disable_numba_decorator_caching))

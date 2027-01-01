@@ -25,6 +25,10 @@ warnings.filterwarnings("ignore", message="Found keys that are in the model stat
 @click.version_option(__version__)  # enabled the "hawkears --version" command
 def cli():
     """HawkEars CLI tools."""
+    # The GUI performs this check after showing its splash and reports errors in Qt.
+    if click.get_current_context().invoked_subcommand == "gui":
+        return
+
     from britekit.core.torch_compat import check_torch_versions
 
     try:

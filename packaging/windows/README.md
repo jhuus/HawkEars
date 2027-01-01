@@ -2,7 +2,7 @@
 
 HawkEars is built on Windows because Nuitka standalone applications are
 platform-specific. The build uses 64-bit Python 3.12, PyTorch 2.8.0 with its
-CUDA 12.6 runtime, Nuitka 4.1, and Inno Setup 6.
+CUDA 12.8 runtime, Nuitka 4.1, and Inno Setup 6.
 
 ## Prerequisites
 
@@ -12,7 +12,7 @@ CUDA 12.6 runtime, Nuitka 4.1, and Inno Setup 6.
 - Optional adjacent BriteKit checkout when building an unreleased BriteKit
 
 No CUDA Toolkit is required on the build computer. The script installs the
-official PyTorch CUDA 12.6 wheels and verifies the selected Torch runtime before
+official PyTorch CUDA 12.8 wheels and verifies the selected Torch runtime before
 compilation.
 
 ## Build
@@ -39,7 +39,7 @@ For an unreleased local BriteKit:
 The standalone directory is written to
 `packaging\windows\build\HawkEars.dist`. The installer is written to
 `packaging\windows\build\installer`. The exact resolved environment is captured
-as `build\requirements-windows-cu126.txt`; after the first validated build, that
+as `build\requirements-windows-cu128.txt`; after the first validated build, that
 file should be reviewed and promoted to the release build lock.
 
 Use `-SkipInstaller` to stop after the standalone build. To compile only the
