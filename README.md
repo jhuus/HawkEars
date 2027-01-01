@@ -74,7 +74,9 @@ To upgrade an existing installation, type:
 ```
 pip install --upgrade hawkears
 ```
-On Apple silicon, we recommend macOS 14 or newer and Python 3.11–3.13 for Core ML. On Python 3.14, HawkEars uses PyTorch on MPS by default. Audio decoding uses PyAV unless you install TorchCodec with `python -m pip install "britekit[torchcodec]"` on macOS 14 or newer.
+On Apple silicon, we recommend macOS 14 or newer and Python 3.11–3.13 for Core ML. On Python 3.14, HawkEars uses PyTorch on MPS by default.
+
+On macOS 14 or newer with native arm64 Python, BriteKit automatically installs TorchCodec for audio decoding. TorchCodec requires PyTorch 2.11 or later and shared FFmpeg libraries. HawkEars falls back to PyAV if TorchCodec is unavailable or cannot decode a recording.
 
 For NVIDIA GPU acceleration in a Windows pip installation with Python 3.11–3.13, install the CUDA-enabled PyTorch packages. The following command uses the [official PyTorch 2.8.0 CUDA 12.8 wheels](https://pytorch.org/get-started/previous-versions/):
 ```
